@@ -1,10 +1,10 @@
 // Decision management: create, read, update, delete, search/filter (FR-06..12, FR-20).
 const express = require('express');
 const { AppError, parseBody, toId } = require('../util');
-const { decisionSchema, addMonths, reviewStatus, daysBetween, isRealDate } = require('../logic');
+const { decisionSchema, pctToFive, addMonths, reviewStatus, daysBetween, isRealDate } = require('../logic');
 
 const COLS = ['title', 'description', 'category', 'decision_date', 'selected_option', 'reasons', 'expected_outcome', 'alternatives',
-  'evidence', 'assumptions', 'confidence', 'risk', 'mood', 'premortem', 'notes', 'review_date'];
+  'evidence', 'assumptions', 'confidence', 'risk', 'mood', 'premortem', 'notes', 'review_date', 'confidence_pct', 'rejected_reasons', 'timeframe'];
 
 module.exports = function decisionRoutes(db, getToday) {
   const r = express.Router();
@@ -44,6 +44,7 @@ module.exports = function decisionRoutes(db, getToday) {
 
   r.post('/', (req, res) => {
     const d = parseBody(decisionSchema, req.body);
+    if (d.confidence_pct != null) d.confidence = pctToFive(d.confidence_pct);
     const reviewDate = d.review_date || addMonths(d.decision_date, 6);
     if (reviewDate < d.decision_date) throw new AppError(400, 'Review date cannot be earlier than the decision date.', { review_date: 'Must not be before the decision date.' });
     const info = db.prepare(`INSERT INTO decisions (user_id, ${COLS.join(',')}) VALUES (?, ${COLS.map(() => '?').join(',')})`)
@@ -69,6 +70,8 @@ module.exports = function decisionRoutes(db, getToday) {
     const parsed = parseBody(decisionSchema.partial(), req.body);
     const sent = COLS.filter((c) => c in (req.body || {}));          // only change what was actually sent
     const next = { ...cur }; for (const c of sent) next[c] = parsed[c] ?? null;
+    if (sent.includes('confidence_pct')) next.confidence = pctToFive(next.confidence_pct);
+    else if (sent.includes('confidence')) next.confidence_pct = null;
     if (next.review_date < next.decision_date) throw new AppError(400, 'Review date cannot be earlier than the decision date.', { review_date: 'Must not be before the decision date.' });
     for (const c of ['title', 'description', 'selected_option', 'reasons', 'expected_outcome']) if (!next[c]) throw new AppError(400, `${c.replace('_', ' ')} is required.`);
     db.prepare(`UPDATE decisions SET ${COLS.map((c) => c + ' = ?').join(',')}, updated_at = datetime('now') WHERE id = ? AND user_id = ?`)
@@ -85,7 +88,7 @@ module.exports = function decisionRoutes(db, getToday) {
 
   // Reviews (FR-15, FR-16, FR-21). Original decision text is never touched by review edits.
   const { reviewSchema } = require('../logic');
-  const RCOLS = ['review_date', 'actual_outcome', 'match', 'lessons', 'assumptions_correct', 'factors', 'observations', 'recalled_reasoning', 'process_rating'];
+  const RCOLS = ['review_date', 'actual_outcome', 'match', 'lessons', 'assumptions_correct', 'factors', 'observations', 'recalled_reasoning', 'process_rating', 'wrong_assumptions', 'biases'];
   r.post('/:id/reviews', (req, res) => {
     const d = own(toId(req.params.id), req.user.id);
     if (!d) throw new AppError(404, 'Decision not found.');

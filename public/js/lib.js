@@ -80,4 +80,6 @@ const ICONS = {
 export const icon = (n) => raw(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`);
 // small horizontal level meter for 1-5 ratings (confidence / risk)
 export const level = (n, label, kind = 'conf') => n ? html`<span class="lvl" title="${label}: ${n} of 5" aria-label="${label}: ${n} of 5"><i style="--w:${n * 20}%;--c:${kind === 'risk' ? (n >= 4 ? 'var(--danger)' : n === 3 ? 'var(--warn-solid)' : 'var(--primary)') : 'var(--primary)'}"></i>${n}/5</span>` : html`<span class="muted small">-</span>`;
+export const confPct = (x) => (x.confidence_pct != null ? x.confidence_pct : x.confidence ? x.confidence * 20 : null);
+export const pctLevel = (p) => p != null ? html`<span class="lvl" title="Confidence: ${p}%" aria-label="Confidence: ${p}%"><i style="--w:${p}%"></i>${p}%</span>` : html`<span class="muted small">-</span>`;
 export const RISK = (n) => (!n ? '' : n <= 2 ? 'Low' : n === 3 ? 'Medium' : 'High');

@@ -57,9 +57,10 @@ test('wizard: validation per step, then saves a new decision (XSS text stays ine
   await nav('#/decisions/new', 'Record a decision'); const f = D.querySelector('#df');
   click('#next'); await until(() => D.querySelector('.formerr'), 'step 1 validation');
   setv(f, 'title', '<img src=x onerror="window.hacked=1">'); setv(f, 'category', 'Career'); setv(f, 'description', 'Test situation'); click('#next');
-  await until(() => D.querySelector('[data-step="1"].on'), 'step 2'); setv(f, 'selected_option', 'Option A'); setv(f, 'reasons', 'Because'); setv(f, 'expected_outcome', 'It works'); click('#next');
-  await until(() => D.querySelector('[data-step="2"].on'), 'step 3'); D.querySelector('input[name="confidence"][value="4"]').checked = true; click('#next');
-  await until(() => D.querySelector('[data-step="3"].on'), 'step 4'); assert.ok(f.elements.review_date.value, 'default review date filled'); submit(f);
+  await until(() => D.querySelector('[data-step="1"].on'), 'step 2'); setv(f, 'selected_option', 'Option A'); setv(f, 'reasons', 'Because'); click('#next');
+  await until(() => D.querySelector('[data-step="2"].on'), 'step 3'); setv(f, 'expected_outcome', 'It works'); setv(f, 'confidence_pct', '80'); D.querySelector('input[name="risk"][value="3"]').checked = true; click('#next');
+  await until(() => D.querySelector('[data-step="3"].on'), 'step 4 bias reflection'); click('#next');
+  await until(() => D.querySelector('[data-step="4"].on'), 'step 5'); assert.ok(f.elements.review_date.value, 'default review date filled'); assert.match(D.querySelector('#summary').textContent, /80% confident/); submit(f);
   await until(() => D.querySelector('.sealed'), 'detail page after save'); assert.ok(text().includes('<img src=x'), 'title shown as text');
   assert.equal(D.querySelectorAll('main img, #main img').length, 0); assert.equal(W.hacked, undefined);
 });

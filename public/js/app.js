@@ -34,15 +34,20 @@ function shell() {
   updateMe(); refreshNotes();
 }
 const closeMenus = () => $$('.menu.open').forEach((m) => { m.classList.remove('open'); m.previousElementSibling?.setAttribute('aria-expanded', 'false'); });
-let notes = [];
-async function refreshNotes() {
+let notes = [], notesAt = 0;
+async function refreshNotes(force) {
+  if (!force && Date.now() - notesAt < 60000) return paintNotes();
+  notesAt = Date.now();
   try { const d = await api('GET', '/dashboard'); notes = d.attention || []; } catch { notes = []; }
+  paintNotes();
+}
+function paintNotes() {
   const c = $('#navcount'), pip = $('#pip'); if (!c) return;
   const over = notes.filter((n) => n.status === 'Overdue').length;
   c.hidden = !notes.length; c.textContent = notes.length; c.classList.toggle('warn', !over); pip.hidden = !notes.length;
 }
 async function loadNotes() {
-  await refreshNotes();
+  await refreshNotes(true);
   $('#bellmenu').innerHTML = html`<div class="mhead"><b style="font-size:.88rem">Review reminders</b></div>${notes.length ? notes.map((n) => html`<a class="nitem" href="#/decisions/${n.id}/review">${n.title}<span>${n.status === 'Overdue' ? `Overdue by ${n.days_overdue} day${n.days_overdue === 1 ? '' : 's'}` : 'Due today'} &middot; review date ${fdate(n.review_date)}</span></a>`) : html`<div class="mempty">You are all caught up. No reviews are waiting.</div>`}
     <a href="#/reviews" style="border-top:1px solid var(--line);border-radius:0;margin-top:.3rem;color:var(--primary);font-weight:550">See all reviews</a>`.__raw;
 }
@@ -60,7 +65,7 @@ function crumbs(path) {
 }
 
 window.addEventListener('profile', updateMe);
-window.addEventListener('data-changed', refreshNotes);
+window.addEventListener('data-changed', () => { notesAt = 0; refreshNotes(true); });
 window.addEventListener('authed', () => { location.hash = '#/'; route(); });
 window.addEventListener('session-ended', () => { if (V.state.user) { V.state.user = null; toast('Your session has ended. Please log in again.', 'err'); location.hash = '#/login'; route(); } });
 

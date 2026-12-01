@@ -1,7 +1,8 @@
 // Dashboard, six-month analysis, reports, insights, export (FR-05, FR-16, FR-18, FR-19).
 const express = require('express');
 const { addMonths, reviewStatus, daysBetween, CATEGORIES } = require('../logic');
-const { prompts, disclaimer } = require('../prompts');
+const { prompts, disclaimer, biases } = require('../prompts');
+const confPct = (d) => (d.confidence_pct != null ? d.confidence_pct : d.confidence ? d.confidence * 20 : null);
 
 const RATE_NOTE = 'These figures describe what you recorded. They do not prove that confidence, mood or any other factor caused an outcome.';
 
@@ -16,7 +17,7 @@ module.exports = function analysisRoutes(db, getToday) {
       WHERE d.user_id = ?`).all(uid).map((d) => ({ ...d, status: reviewStatus(d.review_date, d.rc, t), six_month_date: addMonths(d.decision_date, 6) }));
   }
   const brief = (d) => ({ id: d.id, title: d.title, category: d.category, decision_date: d.decision_date, review_date: d.review_date, status: d.status,
-    six_month_date: d.six_month_date, confidence: d.confidence, risk: d.risk, match: d.match || null });
+    six_month_date: d.six_month_date, confidence: d.confidence, confidence_pct: confPct(d), risk: d.risk, match: d.match || null });
   const pct = (a, b) => (b ? Math.round((a / b) * 100) : null);
 
   r.get('/dashboard', (req, res) => {
@@ -35,6 +36,7 @@ module.exports = function analysisRoutes(db, getToday) {
       recent: [...all].sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id).slice(0, 5).map(brief),
       has_sample: all.some((d) => d.is_sample),
       avg_confidence: (() => { const c = all.filter((d) => d.confidence); return c.length ? Math.round((c.reduce((a, d) => a + d.confidence, 0) / c.length) * 10) / 10 : null; })(),
+      avg_confidence_pct: (() => { const c = all.map(confPct).filter((x) => x != null); return c.length ? Math.round(c.reduce((a, b) => a + b, 0) / c.length) : null; })(),
       upcoming: all.filter((d) => d.status === 'Not Yet Due').sort((a, b) => a.review_date.localeCompare(b.review_date)).slice(0, 5)
         .map((d) => ({ ...brief(d), days_left: daysBetween(t, d.review_date) })),
       activity: (() => { const out = []; const [y, m] = t.split('-').map(Number);
@@ -67,9 +69,18 @@ module.exports = function analysisRoutes(db, getToday) {
     const by_category = CATEGORIES.map((c) => ({ category: c, total: all.filter((d) => d.category === c).length, ...count(reviewed.filter((d) => d.category === c)) })).filter((x) => x.total);
     const calibration = [1, 2, 3, 4, 5].map((k) => { const c = count(reviewed.filter((d) => d.confidence === k)); return { confidence: k, ...c, match_rate: rate(c) }; });
     const months = {};
-    all.forEach((d) => { const m = d.decision_date.slice(0, 7); (months[m] ||= { month: m, count: 0, conf: [] }).count++; if (d.confidence) months[m].conf.push(d.confidence); });
+    all.forEach((d) => { const m = d.decision_date.slice(0, 7); (months[m] ||= { month: m, count: 0, conf: [] }).count++; if (confPct(d) != null) months[m].conf.push(confPct(d)); });
     const monthly = Object.values(months).sort((a, b) => a.month.localeCompare(b.month))
-      .map((m) => ({ month: m.month, count: m.count, avg_confidence: m.conf.length ? +(m.conf.reduce((a, b) => a + b, 0) / m.conf.length).toFixed(1) : null }));
+      .map((m) => ({ month: m.month, count: m.count, avg_confidence_pct: m.conf.length ? Math.round(m.conf.reduce((a, b) => a + b, 0) / m.conf.length) : null }));
+    // confidence calibration on the 0-100% scale: how sure you were vs how often it matched
+    const calibration_pct = [[0, 40, 'Under 40%'], [41, 60, '41-60%'], [61, 80, '61-80%'], [81, 100, 'Over 80%']].map(([lo, hi, label]) => {
+      const l = reviewed.filter((d) => { const p = confPct(d); return p != null && p >= lo && p <= hi; }); const c = count(l);
+      return { label, n: c.n, avg_confidence: c.n ? Math.round(l.reduce((a, d) => a + confPct(d), 0) / c.n) : null, match_rate: rate(c) }; });
+    const risk_distribution = { low: all.filter((d) => d.risk && d.risk <= 2).length, medium: all.filter((d) => d.risk === 3).length, high: all.filter((d) => d.risk >= 4).length, unrated: all.filter((d) => !d.risk).length };
+    const ids = all.map((d) => d.id);
+    const brows = ids.length ? db.prepare(`SELECT biases FROM reviews WHERE decision_id IN (${ids.map(() => '?').join(',')}) AND biases != ''`).all(...ids) : [];
+    const bias_patterns = biases.map((b) => ({ key: b.key, title: b.title, count: brows.filter((x) => x.biases.split(',').includes(b.key)).length })).filter((b) => b.count).sort((a, b) => b.count - a.count);
+    const high_risk = count(reviewed.filter((d) => d.risk >= 4));
     const rated = reviewed.filter((d) => d.process_rating);
     const quadrants = { skill: 0, unlucky: 0, lucky: 0, learn: 0 };   // self-rated process vs. outcome
     rated.forEach((d) => { const goodP = d.process_rating >= 4, goodO = d.match === 'matched'; quadrants[goodP ? (goodO ? 'skill' : 'unlucky') : (goodO ? 'lucky' : 'learn')]++; });
@@ -93,13 +104,15 @@ module.exports = function analysisRoutes(db, getToday) {
     if (quadrants.unlucky + quadrants.skill >= 3) insights.push({ type: 'process', text: `${quadrants.unlucky} decision(s) had a strong process but a disappointing result, and ${quadrants.lucky} had a weak process but a good result.`, hint: 'A bad outcome does not always mean a bad decision. Judge the process, not only the result.' });
     const ac = reviewed.filter((d) => d.assumptions_correct);
     if (ac.length >= 3) insights.push({ type: 'assumptions', text: `Your original assumptions were fully correct in ${pct(ac.filter((d) => d.assumptions_correct === 'yes').length, ac.length)}% of reviewed decisions (${ac.length} answered).`, hint: 'Write assumptions down clearly; they are the easiest thing to test later.' });
+    if (bias_patterns.length && bias_patterns[0].count >= 2) insights.push({ type: 'bias', text: `The bias you noticed most often in your reviews is ${bias_patterns[0].title.toLowerCase()} (${bias_patterns[0].count} time${bias_patterns[0].count === 1 ? '' : 's'}).`, hint: 'Next time you decide, ask the bias-reflection questions with this one in mind.' });
+    if (high_risk.n >= 3 && rate(high_risk) < 50) insights.push({ type: 'risk', text: `High-risk decisions matched expectations only ${rate(high_risk)}% of the time (${high_risk.n} reviewed).`, hint: 'You may be underestimating risks. Spend more time on the pre-mortem for these.' });
     const overdue = all.filter((d) => d.status === 'Overdue').length;
     if (overdue) insights.push({ type: 'habit', text: `${overdue} decision(s) are overdue for review.`, hint: 'Reviews are where the learning happens. Even a 5-minute review helps.' });
 
-    res.json({ total: all.length, reviewed: reviewed.length, pending: all.length - reviewed.length, outcomes: count(reviewed), by_category, calibration, monthly, quadrants, moods, insights, note: RATE_NOTE });
+    res.json({ total: all.length, reviewed: reviewed.length, pending: all.length - reviewed.length, outcomes: count(reviewed), by_category, calibration, calibration_pct, risk_distribution, bias_patterns, monthly, quadrants, moods, insights, note: RATE_NOTE });
   });
 
-  r.get('/prompts', (req, res) => res.json({ disclaimer, prompts }));
+  r.get('/prompts', (req, res) => res.json({ disclaimer, prompts, biases }));
 
   r.get('/export', (req, res) => {
     const decisions = db.prepare('SELECT * FROM decisions WHERE user_id = ? ORDER BY decision_date').all(req.user.id);

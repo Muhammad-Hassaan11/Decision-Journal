@@ -206,3 +206,19 @@ test('NFR-04/06/18 performance with 1,000 decisions (dashboard < 3 s, analysis <
   assert.equal(dash.total, 1000); assert.ok(t1 < 3000, `dashboard ${t1}ms`); assert.ok(t2 < 5000, `analysis ${t2}ms`);
   console.log(`   (dashboard ${t1} ms, analysis+reports ${t2} ms)`);
 });
+test('confidence 0-100%, risk bands, rejected reasons, timeframe and review biases are saved and reported', async () => {
+  const { c } = await newUser();
+  assert.equal((await c.post('/api/decisions', goodDecision({ confidence: null, confidence_pct: 101 }))).status, 400);
+  const id = (await c.post('/api/decisions', goodDecision({ confidence: null, confidence_pct: 80, risk: 5, rejected_reasons: 'Too far', timeframe: '6 months', decision_date: addDays(today(), -200) }))).data.id;
+  let d = (await c.get('/api/decisions/' + id)).data.decision;
+  assert.equal(d.confidence_pct, 80); assert.equal(d.confidence, 4); assert.equal(d.rejected_reasons, 'Too far'); assert.equal(d.timeframe, '6 months');
+  assert.equal((await c.post(`/api/decisions/${id}/reviews`, { actual_outcome: 'x', match: 'matched', lessons: 'y', biases: ['not_a_bias'] })).status, 400);
+  assert.equal((await c.post(`/api/decisions/${id}/reviews`, { actual_outcome: 'x', match: 'matched', lessons: 'y', wrong_assumptions: 'Costs', biases: ['optimism', 'optimism', 'anchoring'] })).status, 201);
+  d = (await c.get('/api/decisions/' + id)).data.decision;
+  assert.equal(d.reviews[0].biases, 'optimism,anchoring'); assert.equal(d.reviews[0].wrong_assumptions, 'Costs');
+  const r = (await c.get('/api/reports')).data;
+  assert.deepEqual(r.bias_patterns.map((b) => b.key).sort(), ['anchoring', 'optimism']); assert.equal(r.risk_distribution.high, 1);
+  assert.equal(r.calibration_pct.find((x) => x.label === '61-80%').n, 1);
+  assert.equal((await c.put('/api/decisions/' + id, { confidence_pct: 20 })).status, 200);
+  assert.equal((await c.get('/api/decisions/' + id)).data.decision.confidence, 2);
+});

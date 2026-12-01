@@ -2,7 +2,7 @@
 const express = require('express');
 const { AppError, parseBody, toId } = require('../util');
 const { reviewSchema } = require('../logic');
-const RCOLS = ['review_date', 'actual_outcome', 'match', 'lessons', 'assumptions_correct', 'factors', 'observations', 'recalled_reasoning', 'process_rating'];
+const RCOLS = ['review_date', 'actual_outcome', 'match', 'lessons', 'assumptions_correct', 'factors', 'observations', 'recalled_reasoning', 'process_rating', 'wrong_assumptions', 'biases'];
 
 module.exports = function reviewRoutes(db, getToday) {
   const r = express.Router();

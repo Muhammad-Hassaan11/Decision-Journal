@@ -77,6 +77,13 @@ function openDb(file) {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   db.exec(SCHEMA);
+  // additive migrations: new optional columns for the redesigned decision + review flow
+  const addCol = (table, col, def) => { if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`); };
+  addCol('decisions', 'confidence_pct', 'INTEGER CHECK (confidence_pct BETWEEN 0 AND 100)');
+  addCol('decisions', 'rejected_reasons', "TEXT NOT NULL DEFAULT ''");
+  addCol('decisions', 'timeframe', "TEXT NOT NULL DEFAULT ''");
+  addCol('reviews', 'wrong_assumptions', "TEXT NOT NULL DEFAULT ''");
+  addCol('reviews', 'biases', "TEXT NOT NULL DEFAULT ''");
   // Small helper: run several statements as one all-or-nothing transaction.
   db.transaction = (fn) => (...args) => {
     db.exec('BEGIN');

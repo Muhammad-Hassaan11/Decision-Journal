@@ -39,6 +39,9 @@ const text = (label, max, required) => {
 const rating = (label) => z.number({ error: `${label} must be a number from 1 to 5.` }).int().min(1, `${label} must be from 1 to 5.`).max(5, `${label} must be from 1 to 5.`).nullable().optional();
 const reflections = z.array(z.object({ prompt_key: z.string().max(40), answer: z.string().trim().max(2000) })).max(20).optional();
 
+const BIAS_KEYS = require('./prompts').biases.map((b) => b.key);
+// 0-100% confidence is also stored on the older 1-5 scale so existing analysis keeps working.
+const pctToFive = (p) => (p == null ? null : Math.min(5, Math.max(1, Math.round(p / 25) + 1)));
 const decisionSchema = z.object({
   title: text('Title', 150, true),
   description: text('Description', 2000, true),
@@ -53,7 +56,10 @@ const decisionSchema = z.object({
   notes: text('Notes', 3000, false),
   premortem: text('Pre-mortem', 2000, false),
   confidence: rating('Confidence'),
+  confidence_pct: z.number({ error: 'Confidence must be a number from 0 to 100.' }).int().min(0, 'Confidence must be from 0 to 100%.').max(100, 'Confidence must be from 0 to 100%.').nullable().optional(),
   risk: rating('Perceived risk'),
+  rejected_reasons: text('Why you rejected other options', 3000, false),
+  timeframe: text('Expected timeframe', 200, false),
   mood: z.enum(MOODS).nullable().optional(),
   review_date: dateStr.optional(),
   reflections,
@@ -68,6 +74,8 @@ const reviewSchema = z.object({
   observations: text('Observations', 3000, false),
   recalled_reasoning: text('Recalled reasoning', 3000, false),
   process_rating: rating('Process rating'),
+  wrong_assumptions: text('Incorrect assumptions', 3000, false),
+  biases: z.array(z.enum(BIAS_KEYS)).max(20).default([]).transform((a) => [...new Set(a)].join(',')).optional(),
   reflections,
 });
 const registerSchema = z.object({
@@ -77,5 +85,5 @@ const registerSchema = z.object({
     .regex(/[A-Za-z]/, 'Password needs at least one letter.').regex(/\d/, 'Password needs at least one number.'),
 });
 
-module.exports = { CATEGORIES, MOODS, fmt, isRealDate, addMonths, addDays, daysBetween, today, reviewStatus,
+module.exports = { pctToFive, CATEGORIES, MOODS, fmt, isRealDate, addMonths, addDays, daysBetween, today, reviewStatus,
   decisionSchema, reviewSchema, registerSchema, z };

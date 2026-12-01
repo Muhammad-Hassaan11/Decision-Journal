@@ -1,5 +1,5 @@
 // All screens. Each view receives the <main> element and fills it.
-import { html, raw, $, $$, api, ApiError, toast, confirmDialog, fdate, addMonths, localToday, MATCH, statusBadge, matchBadge, dueText, dots, CATEGORIES, MOODS, nl, icon, level, RISK } from './lib.js';
+import { html, raw, $, $$, api, ApiError, toast, confirmDialog, fdate, addMonths, localToday, MATCH, statusBadge, matchBadge, dueText, dots, CATEGORIES, MOODS, nl, icon, level, RISK, confPct, pctLevel } from './lib.js';
 
 export const state = { user: null, config: {}, prompts: null };
 const go = (h) => { location.hash = h; };
@@ -74,7 +74,7 @@ export async function dashboard(main) {
       ${kpi('Total decisions', d.total, 'layers', 'prim', 'All entries in your journal')}
       ${kpi('Reviews due now', d.due_now, 'hourglass', overdue ? 'alert' : d.due_now ? 'warn' : '', `${d.pending} pending in total`)}
       ${kpi('Completed reviews', d.completed, 'check', 'good', d.total ? `${Math.round((d.completed / d.total) * 100)}% of decisions` : '')}
-      ${kpi('Average confidence', d.avg_confidence != null ? html`${d.avg_confidence}<small style="font-size:.9rem;color:var(--muted)"> / 5</small>` : '-', 'gauge', '', 'At decision time, not accuracy')}
+      ${kpi('Average confidence', d.avg_confidence_pct != null ? `${d.avg_confidence_pct}%` : '-', 'gauge', '', 'At decision time, not accuracy')}
     </div>
     <section class="card span-8"><div class="cardhead"><div><h2>Decision activity</h2><p class="muted small" style="margin:0">Decisions recorded per month, last 12 months</p></div></div><div class="chartbox sm"><canvas id="actChart" aria-label="Decisions recorded per month" role="img"></canvas></div></section>
     <section class="card span-4"><div class="cardhead"><h2>Expected vs actual</h2><a href="#/reports">Analytics</a></div>${rev ? html`<div class="bar" role="img" aria-label="${d.outcomes.matched} matched, ${d.outcomes.partial} partly matched, ${d.outcomes.not_matched} did not match">${['matched', 'partial', 'not_matched'].map((k) => html`<i class="c-${k}" style="width:${(d.outcomes[k] / rev) * 100}%"></i>`)}</div>
@@ -82,7 +82,7 @@ export async function dashboard(main) {
   </div>
   <section class="card" style="padding:0;overflow:hidden"><div class="cardhead" style="padding:1.1rem 1.25rem 0"><h2>Recent decisions</h2><a href="#/decisions">See all decisions</a></div>
     <div class="tablewrap" style="margin-top:.6rem"><table class="dt"><thead><tr><th>Decision</th><th>Category</th><th>Confidence</th><th>Risk</th><th>Created</th><th>Status</th></tr></thead>
-    <tbody>${d.recent.map((x) => html`<tr><td><a href="#/decisions/${x.id}">${x.title}</a></td><td><span class="chip">${x.category}</span></td><td>${level(x.confidence, 'Confidence')}</td><td>${level(x.risk, 'Risk', 'risk')}</td><td class="muted">${fdate(x.decision_date)}</td><td><div class="row" style="flex-wrap:nowrap">${statusBadge(x.status)}${matchBadge(x.match)}</div></td></tr>`)}</tbody></table></div></section>`}`.__raw;
+    <tbody>${d.recent.map((x) => html`<tr><td><a href="#/decisions/${x.id}">${x.title}</a></td><td><span class="chip">${x.category}</span></td><td>${pctLevel(confPct(x))}</td><td>${riskTag(x.risk)}</td><td class="muted">${fdate(x.decision_date)}</td><td><div class="row" style="flex-wrap:nowrap">${statusBadge(x.status)}${matchBadge(x.match)}</div></td></tr>`)}</tbody></table></div></section>`}`.__raw;
   $('#addsample')?.addEventListener('click', async () => { try { toast((await api('POST', '/sample')).message); window.dispatchEvent(new Event('data-changed')); dashboard(main); } catch (e) { toast(e.message, 'err'); } });
   $('#rmsample')?.addEventListener('click', async () => { if (await confirmDialog('Remove sample data?', 'Only the sample decisions are removed. Your own entries stay.', 'Remove')) { toast((await api('DELETE', '/sample')).message); window.dispatchEvent(new Event('data-changed')); dashboard(main); } });
   const cv = $('#actChart'); if (cv && typeof Chart !== 'undefined' && d.activity) {
@@ -93,6 +93,7 @@ export async function dashboard(main) {
       options: { maintainAspectRatio: false, responsive: true, plugins: { legend: { display: false } }, scales: { x: { grid: { display: false }, border: { display: false } }, y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: col('--line') }, border: { display: false } } } } });
   }
 }
+const riskTag = (n) => (n ? html`<span class="risk r-${RISK(n).toLowerCase()}">${RISK(n)}</span>` : html`<span class="muted small">-</span>`);
 const kpi = (label, value, ic, cls, sub) => html`<div class="card stat ${cls}" style="margin:0"><div class="top"><span>${label}</span><span class="ico">${icon(ic)}</span></div><b>${value}</b><small>${sub}</small></div>`;
 
 /* ---------- reviews ---------- */
@@ -115,8 +116,8 @@ export async function decisions(main) {
   <form class="card filters" id="flt" role="search"><label class="wide">Search<input type="text" name="q" placeholder="Search by title" value="${pre}"></label>
     <label>Category<select name="category"><option value="">All</option>${CATEGORIES.map((c) => html`<option>${c}</option>`)}</select></label>
     <label>Status<select name="status"><option value="">All</option>${['Not Yet Due', 'Due', 'Overdue', 'Completed'].map((c) => html`<option>${c}</option>`)}</select></label>
-    <label>Confidence<select name="conf"><option value="">Any</option><option value="low">Low (1-2)</option><option value="mid">Medium (3)</option><option value="high">High (4-5)</option></select></label>
-    <label>Risk<select name="risk"><option value="">Any</option><option value="low">Low (1-2)</option><option value="mid">Medium (3)</option><option value="high">High (4-5)</option></select></label>
+    <label>Confidence<select name="conf"><option value="">Any</option><option value="low">Under 50%</option><option value="mid">50-74%</option><option value="high">75% or more</option></select></label>
+    <label>Risk<select name="risk"><option value="">Any</option><option value="low">Low</option><option value="mid">Medium</option><option value="high">High</option></select></label>
     <label>Outcome<select name="outcome"><option value="">All</option><option value="matched">Matched</option><option value="partial">Partly matched</option><option value="not_matched">Did not match</option><option value="none">Not recorded yet</option></select></label>
     <label>From<input type="date" name="from"></label><label>To<input type="date" name="to"></label>
     <label>Sort by<select name="sort"><option value="">Newest first</option><option value="review">Review date</option><option value="title">Title A-Z</option></select></label><button type="button" class="btn" id="clr">Clear filters</button></form>
@@ -127,14 +128,15 @@ export async function decisions(main) {
     const fd = [...new FormData(form)].filter(([, v]) => v); const conf = form.elements.conf.value, risk = form.elements.risk.value;
     const q = new URLSearchParams(fd.filter(([k]) => k !== 'conf' && k !== 'risk')).toString();
     const r = await api('GET', '/decisions?' + q); const filtered = fd.length > 0;
-    const list = r.decisions.filter((x) => band(conf, x.confidence) && band(risk, x.risk));
+    const cband = (v, p) => !v || (p != null && (v === 'low' ? p < 50 : v === 'mid' ? p < 75 : p >= 75));
+    const list = r.decisions.filter((x) => cband(conf, confPct(x)) && band(risk, x.risk));
     const seg = html`<div class="seg" role="group" aria-label="View"><button type="button" data-view="table" aria-pressed="${view === 'table'}">${icon('table')}Table</button><button type="button" data-view="cards" aria-pressed="${view === 'cards'}">${icon('grid')}Cards</button></div>`;
     const head = html`<div class="row between" style="margin-bottom:.75rem"><span class="muted small">${list.length} decision${list.length === 1 ? '' : 's'}</span>${seg}</div>`;
     const body = view === 'cards' ? html`<ul class="dgrid list">${list.map((x) => html`<li class="dcard item"><div class="row between" style="width:100%"><span class="chip">${x.category}</span>${statusBadge(x.status)}</div><a class="title" href="#/decisions/${x.id}">${x.title}</a>
-        <div class="row" style="gap:1rem"><span class="small muted">Confidence ${level(x.confidence, 'Confidence')}</span><span class="small muted">Risk ${level(x.risk, 'Risk', 'risk')}</span></div>
+        <div class="row" style="gap:1rem"><span class="small muted">Confidence ${pctLevel(confPct(x))}</span><span class="small muted">Risk ${riskTag(x.risk)}</span></div>
         <div class="foot" style="width:100%"><span>Created ${fdate(x.decision_date)}</span><span>Review ${fdate(x.review_date)}</span>${matchBadge(x.latest_match)}</div></li>`)}</ul>`
       : html`<div class="card" style="padding:0;overflow:hidden"><div class="tablewrap"><table class="dt"><thead><tr><th>Title</th><th>Category</th><th>Confidence</th><th>Risk</th><th>Created</th><th>Review date</th><th>Status</th></tr></thead>
-        <tbody>${list.map((x) => html`<tr class="item"><td><a class="title" href="#/decisions/${x.id}">${x.title}</a></td><td><span class="chip">${x.category}</span></td><td>${level(x.confidence, 'Confidence')}</td><td>${level(x.risk, 'Risk', 'risk')}</td><td class="muted">${fdate(x.decision_date)}</td><td class="muted">${fdate(x.review_date)}</td><td><div class="row" style="flex-wrap:nowrap">${statusBadge(x.status)}${matchBadge(x.latest_match)}</div></td></tr>`)}</tbody></table></div></div>`;
+        <tbody>${list.map((x) => html`<tr class="item"><td><a class="title" href="#/decisions/${x.id}">${x.title}</a></td><td><span class="chip">${x.category}</span></td><td>${pctLevel(confPct(x))}</td><td>${riskTag(x.risk)}</td><td class="muted">${fdate(x.decision_date)}</td><td class="muted">${fdate(x.review_date)}</td><td><div class="row" style="flex-wrap:nowrap">${statusBadge(x.status)}${matchBadge(x.latest_match)}</div></td></tr>`)}</tbody></table></div></div>`;
     $('#results').innerHTML = (list.length ? html`${head}${body}`
       : html`<div class="card empty"><div class="ico">${icon('search')}</div><h3>${filtered ? 'No decisions match these filters' : 'No decisions yet'}</h3><p>${filtered ? 'Try removing a filter or searching different words.' : 'Record your first decision to start your journal.'}</p><a class="btn ${filtered ? '' : 'primary'}" href="#/decisions${filtered ? '' : '/new'}" id="${filtered ? 'clr2' : ''}">${filtered ? 'Clear filters' : 'Record a decision'}</a></div>`).__raw;
     $('#clr2')?.addEventListener('click', (e) => { e.preventDefault(); form.reset(); form.elements.q.value = ''; load(); });
@@ -157,60 +159,72 @@ export async function decisionForm(main, id) {
   if (edit) d = (await api('GET', '/decisions/' + id)).decision;
   const rf = (k) => d.reflections?.find((x) => x.prompt_key === k)?.answer || '';
   const dprompts = P.prompts.filter((p) => p.stage === 'decision'); const date0 = d.decision_date || localToday();
-  const STEPS = ['The decision', 'Your reasoning', 'Your mindset', 'Review plan'];
+  const pct0 = edit ? confPct(d) : null; const risk0 = d.risk ? (d.risk <= 2 ? 1 : d.risk === 3 ? 3 : 5) : null;
+  const STEPS = ['Details', 'Reasoning', 'Predictions', 'Bias reflection', 'Review schedule'];
+  const TF = ['1 month', '3 months', '6 months', '1 year', 'More than a year'];
   main.innerHTML = html`<div class="pagehead"><div><h1>${edit ? 'Edit decision' : 'Record a decision'}</h1><p class="muted">${edit ? 'Fix a typo or add detail. Your original reasoning stays on record.' : 'Write it the way you think it right now. Honest beats polished.'}</p></div>
     <label class="row small" style="cursor:pointer"><input type="checkbox" id="quick"> Quick mode (required fields only)</label></div>
   <form class="card" id="df" novalidate><ol class="steps" aria-label="Progress">${STEPS.map((s, i) => html`<li class="${i === 0 ? 'on' : ''}">${s}</li>`)}</ol>
-  <section class="step on" data-step="0"><h2>What are you deciding?</h2>
+  <section class="step on" data-step="0"><h2>Decision details</h2>
     ${!edit ? html`<label class="f opt">Start from a template <span class="hint">Optional. Fills in a few helpful starting points.</span><select id="tpl"><option value="">No template</option><option value="job">Job offer</option><option value="study">Course or degree choice</option><option value="buy">Big purchase</option><option value="invest">Money or investment</option><option value="other">Other</option></select></label>` : ''}
-    ${field('Title', 'title', { req: true, value: d.title, ph: 'e.g. Accept the internship offer' })}
-    <label class="f" for="f_category">Category <span class="req" aria-hidden="true">*</span><select name="category" id="f_category"><option value="">Choose a category</option>${CATEGORIES.map((c) => html`<option ${d.category === c ? raw('selected') : ''}>${c}</option>`)}</select></label>
-    ${field('Date of decision', 'decision_date', { type: 'date', req: true, value: date0, hint: 'When you made (or will make) the choice.' })}
-    ${field('Describe the situation', 'description', { req: true, rows: 3, value: d.description, ph: 'What is going on, and what needs to be decided?' })}</section>
+    ${field('Decision title', 'title', { req: true, value: d.title, ph: 'e.g. Accept the internship offer' })}
+    ${field('Decision description', 'description', { req: true, rows: 3, value: d.description, ph: 'What is going on, and what needs to be decided?' })}
+    <div class="grid g2" style="gap:0 1rem"><label class="f" for="f_category">Category <span class="req" aria-hidden="true">*</span><select name="category" id="f_category"><option value="">Choose a category</option>${CATEGORIES.map((c) => html`<option ${d.category === c ? raw('selected') : ''}>${c}</option>`)}</select></label>
+    ${field('Decision date', 'decision_date', { type: 'date', req: true, value: date0 })}</div></section>
   <section class="step" data-step="1"><h2>Your reasoning</h2>
     ${field('What did you choose?', 'selected_option', { req: true, value: d.selected_option, ph: 'The option you picked or the action you will take' })}
-    ${field('Why? Your main reasons', 'reasons', { req: true, rows: 4, value: d.reasons })}
-    ${field('What do you expect to happen?', 'expected_outcome', { req: true, rows: 3, value: d.expected_outcome, hint: 'Be specific enough that you can check it later.' })}
+    ${field('Why am I making this decision?', 'reasons', { req: true, rows: 4, value: d.reasons, hint: 'Your main reasons, in your own words.' })}
+    ${field('Why did I reject the other options?', 'rejected_reasons', { rows: 3, value: d.rejected_reasons, opt: true, hint: 'Optional. What made the alternatives less attractive?' })}
     ${field('Evidence you used', 'evidence', { rows: 2, value: d.evidence, opt: true, hint: 'Optional. Facts, numbers, advice you relied on.' })}</section>
-  <section class="step" data-step="2"><h2>Your mindset</h2>
-    ${scale('How confident are you that this is the right call?', 'confidence', d.confidence, 'Very low', 'Very high', 'Rate it now. You will see how well it holds up later.')}
-    ${scale('How risky does it feel?', 'risk', d.risk, 'Very low', 'Very high', 'How much could go wrong?')}
-    <label class="f opt" for="f_mood">How are you feeling right now?<span class="hint">Optional. Mood can quietly shape decisions.</span><select name="mood" id="f_mood"><option value="">Prefer not to say</option>${Object.entries(MOODS).map(([k, v]) => html`<option value="${k}" ${d.mood === k ? raw('selected') : ''}>${v}</option>`)}</select></label>
-    <div class="opt">${field('Pre-mortem: imagine it went badly. What is the most likely reason?', 'premortem', { rows: 2, value: d.premortem, hint: 'Optional. Naming the risk now makes it easier to avoid.' })}
-    <p class="note small">${P.disclaimer}</p>${dprompts.map((p) => promptBox(p, rf(p.key)))}</div></section>
-  <section class="step" data-step="3"><h2>When will you look back?</h2>
-    <label class="f" for="f_review_date">Review date <span class="hint">We suggest six months: long enough for results to show, short enough to remember how you felt.</span><input type="date" name="review_date" id="f_review_date" value="${d.review_date || addMonths(date0, 6)}"></label>
-    <div class="row" style="margin-bottom:1rem"><button type="button" class="btn" data-m="1">In 1 month</button><button type="button" class="btn" data-m="3">In 3 months</button><button type="button" class="btn" data-m="6">In 6 months (suggested)</button></div>
+  <section class="step" data-step="2"><h2>Your predictions</h2>
+    ${field('What do you expect to happen?', 'expected_outcome', { req: true, rows: 3, value: d.expected_outcome, hint: 'Be specific enough that you can check it later.' })}
+    <label class="f opt" for="f_timeframe">Expected timeframe<span class="hint">Optional. When should the result be visible?</span><select name="timeframe" id="f_timeframe"><option value="">Not sure</option>${TF.map((t) => html`<option ${d.timeframe === t ? raw('selected') : ''}>${t}</option>`)}</select></label>
+    <div class="fieldset"><div style="font-weight:600" id="l_conf">Confidence level</div><div class="hint muted small">How sure are you that this will turn out as you expect? Move the slider. Confidence is not the same as a good decision.</div>
+      <div class="range"><input type="range" name="confidence_pct" min="0" max="100" step="5" value="${pct0 ?? 50}" aria-labelledby="l_conf" data-touched="${pct0 != null ? '1' : ''}"><output id="confout" class="${pct0 != null ? '' : 'unset'}">${pct0 != null ? pct0 + '%' : 'Not set'}</output></div></div>
+    <div class="fieldset"><div style="font-weight:600" id="l_risk">Risk level</div><div class="hint muted small">How much could go wrong?</div>
+      <div class="choice" role="radiogroup" aria-labelledby="l_risk">${[[1, 'Low', 'Little to lose'], [3, 'Medium', 'Some real downside'], [5, 'High', 'Hard to undo']].map(([v, l, h]) => html`<label><input type="radio" name="risk" value="${v}" ${risk0 === v ? raw('checked') : ''}><span>${l}<small>${h}</small></span></label>`)}</div></div></section>
+  <section class="step" data-step="3"><h2>Bias reflection</h2>
+    <p class="note small" style="margin-top:0">${P.disclaimer}</p>
+    <div class="opt">${dprompts.map((p) => promptBox(p, rf(p.key)))}
+    <div class="prompt"><strong>Failure risk</strong><p class="small" style="margin:.2rem 0 .4rem">What could make this decision fail? Imagine it went badly: what is the most likely reason?</p><textarea name="premortem" id="f_premortem" aria-label="What could make this decision fail" placeholder="Your thoughts (optional)">${d.premortem || ''}</textarea></div>
+    <label class="f" for="f_mood">How are you feeling right now?<span class="hint">Optional. Mood can quietly shape decisions.</span><select name="mood" id="f_mood"><option value="">Prefer not to say</option>${Object.entries(MOODS).map(([k, v]) => html`<option value="${k}" ${d.mood === k ? raw('selected') : ''}>${v}</option>`)}</select></label></div></section>
+  <section class="step" data-step="4"><h2>When will you look back?</h2>
+    <label class="f" for="f_review_date">Review date <span class="hint">Six months is the default: long enough for results to show, short enough to remember how you felt.</span><input type="date" name="review_date" id="f_review_date" value="${d.review_date || addMonths(date0, 6)}"></label>
+    <div class="row" style="margin-bottom:1rem"><button type="button" class="btn" data-m="1">In 1 month</button><button type="button" class="btn" data-m="3">In 3 months</button><button type="button" class="btn" data-m="6">In 6 months (default)</button><button type="button" class="btn" data-m="12">In 1 year</button></div>
     <div class="opt">${field('Extra notes', 'notes', { rows: 2, value: d.notes, hint: 'Optional.' })}</div><div id="summary" class="opt"></div></section>
   <div class="row between stepnav"><button type="button" class="btn" id="back">Back</button><div class="row"><a class="btn ghost" href="#/decisions">Cancel</a><button type="button" class="btn primary" id="next">Continue</button><button type="submit" class="btn primary" id="save" hidden>${edit ? 'Save changes' : 'Save decision'}</button></div></div>
   <div class="row end quicksave"><a class="btn ghost" href="#/decisions">Cancel</a><button type="submit" class="btn primary" id="qsave">${edit ? 'Save changes' : 'Save decision'}</button></div></form>`.__raw;
 
-  const form = $('#df'); let step = 0, reviewTouched = edit; const secs = $$('.step', form), marks = $$('.steps li', form);
+  const form = $('#df'); const LAST = STEPS.length - 1; let step = 0, reviewTouched = edit; const secs = $$('.step', form), marks = $$('.steps li', form);
+  const slider = form.elements.confidence_pct, out = $('#confout');
+  slider.addEventListener('input', () => { slider.dataset.touched = '1'; out.textContent = slider.value + '%'; out.classList.remove('unset'); });
   const show = (n) => { step = n; secs.forEach((s, i) => s.classList.toggle('on', i === n)); marks.forEach((m, i) => { m.className = i === n ? 'on' : i < n ? 'done' : ''; });
-    $('#back').style.visibility = n ? 'visible' : 'hidden'; $('#next').hidden = n === 3; $('#save').hidden = n !== 3; if (n === 3) summary(); scrollTo({ top: 0 }); };
-  const summary = () => { const v = (k) => form.elements[k]?.value.trim(); const r = (k) => form.querySelector(`input[name="${k}"]:checked`)?.value;
-    $('#summary').innerHTML = html`<section class="recap" style="margin-top:.5rem"><span class="stamp">Summary before saving</span><dl style="margin:0"><dt>Decision</dt><dd>${v('title') || '-'} <span class="chip" style="font-family:var(--font)">${v('category') || '-'}</span></dd><dt>What you chose</dt><dd>${v('selected_option') || '-'}</dd><dt>You expect</dt><dd>${v('expected_outcome') || '-'}</dd>
-      <dt>Confidence / risk</dt><dd>${r('confidence') ? `${r('confidence')}/5` : 'not rated'} &middot; ${r('risk') ? `${RISK(+r('risk'))} risk` : 'risk not rated'}</dd></dl></section>`.__raw; };
-  const REQ = { 0: ['title', 'category', 'decision_date', 'description'], 1: ['selected_option', 'reasons', 'expected_outcome'] };
+    $('#back').style.visibility = n ? 'visible' : 'hidden'; $('#next').hidden = n === LAST; $('#save').hidden = n !== LAST; if (n === LAST) summary(); scrollTo({ top: 0 }); };
+  const summary = () => { const v = (k) => form.elements[k]?.value.trim(); const r = form.querySelector('input[name="risk"]:checked')?.value;
+    $('#summary').innerHTML = html`<section class="recap" style="margin-top:.5rem"><span class="stamp">Summary before saving</span><dl style="margin:0"><dt>Decision</dt><dd>${v('title') || '-'} <span class="chip">${v('category') || '-'}</span></dd><dt>What you chose</dt><dd>${v('selected_option') || '-'}</dd><dt>You expect</dt><dd>${v('expected_outcome') || '-'}${v('timeframe') ? ` (within ${v('timeframe')})` : ''}</dd>
+      <dt>Confidence / risk</dt><dd>${slider.dataset.touched ? slider.value + '% confident' : 'Confidence not set'} &middot; ${r ? `${RISK(+r)} risk` : 'risk not set'}</dd><dt>Review on</dt><dd>${fdate(v('review_date'))}</dd></dl></section>`.__raw; };
+  const REQ = { 0: ['title', 'description', 'category', 'decision_date'], 1: ['selected_option', 'reasons'], 2: ['expected_outcome'] };
   const NAMES = { title: 'Title', category: 'Category', decision_date: 'Date', description: 'Description', selected_option: 'Your choice', reasons: 'Reasons', expected_outcome: 'Expected outcome' };
   const check = (n) => { const fields = {}; for (const k of REQ[n] || []) if (!form.elements[k].value.trim()) fields[k] = `${NAMES[k]} is required.`; if (Object.keys(fields).length) { showErrors(form, { message: 'Please fill in the highlighted fields.', fields }); return false; } return true; };
   $('#next').addEventListener('click', () => { if (check(step)) { $$('.err, .formerr', form).forEach((e) => e.remove()); show(step + 1); } });
   $('#back').addEventListener('click', () => show(step - 1));
   $('#quick').addEventListener('change', (e) => form.classList.toggle('quick', e.target.checked));
   form.elements.decision_date.addEventListener('change', (e) => { if (!reviewTouched && e.target.value) form.elements.review_date.value = addMonths(e.target.value, 6); });
-  form.elements.review_date.addEventListener('input', () => { reviewTouched = true; });
-  $$('[data-m]', form).forEach((b) => b.addEventListener('click', () => { $$('[data-m]', form).forEach((x) => x.classList.toggle('primary', x === b)); form.elements.review_date.value = addMonths(form.elements.decision_date.value || localToday(), +b.dataset.m); reviewTouched = true; }));
+  form.elements.review_date.addEventListener('input', () => { reviewTouched = true; summary(); });
+  $$('[data-m]', form).forEach((b) => b.addEventListener('click', () => { $$('[data-m]', form).forEach((x) => x.classList.toggle('primary', x === b)); form.elements.review_date.value = addMonths(form.elements.decision_date.value || localToday(), +b.dataset.m); reviewTouched = true; summary(); }));
   $('#tpl')?.addEventListener('change', (e) => { const t = TEMPLATES[e.target.value]; if (!t) return; form.elements.category.value = t.category; if (!form.elements.title.value) form.elements.title.value = t.title; });
   form.addEventListener('submit', async (e) => {
-    e.preventDefault(); const quick = form.classList.contains('quick'); if (!check(0) || !check(1)) return;
-    const g = (n) => form.elements[n].value.trim(); const rad = (n) => { const c = form.querySelector(`input[name="${n}"]:checked`); return c ? +c.value : null; };
+    e.preventDefault(); const quick = form.classList.contains('quick'); if (!check(0) || !check(1) || !check(2)) return;
+    const g = (n) => form.elements[n].value.trim(); const rk = form.querySelector('input[name="risk"]:checked'); let risk = rk ? +rk.value : null;
+    if (edit && risk && d.risk && RISK(risk) === RISK(d.risk)) risk = d.risk;   // keep the exact older value if the band did not change
     const body = { title: g('title'), category: g('category'), decision_date: g('decision_date'), description: g('description'), selected_option: g('selected_option'), reasons: g('reasons'), expected_outcome: g('expected_outcome'),
-      alternatives: d.alternatives || '', evidence: g('evidence'), assumptions: d.assumptions || '', confidence: rad('confidence'), risk: rad('risk'), mood: g('mood') || null, premortem: g('premortem'), notes: g('notes'),
+      alternatives: d.alternatives || '', evidence: g('evidence'), assumptions: d.assumptions || '', rejected_reasons: g('rejected_reasons'), timeframe: g('timeframe'), risk, mood: g('mood') || null, premortem: g('premortem'), notes: g('notes'),
       review_date: g('review_date') || addMonths(g('decision_date'), 6), reflections: $$('[name^="refl_"]', form).map((t) => ({ prompt_key: t.name.slice(5), answer: t.value.trim() })) };
+    if (slider.dataset.touched) body.confidence_pct = +slider.value; else if (!edit) body.confidence_pct = null;
     if (quick && !edit) { body.review_date = addMonths(body.decision_date, 6); }
     await submitLock($(quick ? '#qsave' : '#save'), async () => {
-      try { const r = edit ? await api('PUT', '/decisions/' + id, body) : await api('POST', '/decisions', body); toast(r.message); go('#/decisions/' + (edit ? id : r.id)); }
-      catch (err) { const bad = Object.keys(err.fields || {})[0]; if (bad) { const s = form.elements[bad]?.closest('.step'); if (s) show(+s.dataset.step); } showErrors(form, err); }
+      try { const r = edit ? await api('PUT', '/decisions/' + id, body) : await api('POST', '/decisions', body); toast(r.message); window.dispatchEvent(new Event('data-changed')); go('#/decisions/' + (edit ? id : r.id)); }
+      catch (err) { const bad = Object.keys(err.fields || {})[0]; if (bad) { const s = form.elements[bad]?.closest?.('.step') || form.elements[bad]?.[0]?.closest?.('.step'); if (s) show(+s.dataset.step); } showErrors(form, err); }
     });
   });
   show(0);
@@ -224,9 +238,9 @@ export async function decisionDetail(main, id) {
   <div class="pagehead"><div><h1>${d.title}</h1><div class="row"><span class="chip">${d.category}</span>${statusBadge(d.status)}${matchBadge(d.latest_match)}<span class="muted small">${dueText(d)}</span></div></div>
     <div class="row"><a class="btn primary" href="#/decisions/${d.id}/review">${d.review_count ? 'Add another review' : 'Record outcome'}</a><a class="btn" href="#/decisions/${d.id}/edit">Edit</a><button class="btn dangerline" id="del">Delete</button></div></div>
   <section class="sealed" aria-label="Original record"><span class="stamp">&#128274; Recorded ${fdate(d.decision_date)}</span><p class="muted small" style="margin:0">This is what you thought at the time. Later reviews never overwrite it.</p>
-    <dl style="margin:0">${row('Situation', d.description)}${row('What you chose', d.selected_option)}${row('Why', d.reasons)}${row('You expected', d.expected_outcome)}${row('Other options considered', d.alternatives)}${row('Evidence', d.evidence)}${row('Assumptions', d.assumptions)}${row('Pre-mortem: most likely way this goes wrong', d.premortem)}${row('Notes', d.notes)}
+    <dl style="margin:0">${row('Situation', d.description)}${row('What you chose', d.selected_option)}${row('Why', d.reasons)}${row('You expected', d.expected_outcome)}${row('Expected timeframe', d.timeframe)}${row('Other options considered', d.alternatives)}${row('Why you rejected the other options', d.rejected_reasons)}${row('Evidence', d.evidence)}${row('Assumptions', d.assumptions)}${row('What could make this decision fail', d.premortem)}${row('Notes', d.notes)}
     ${d.reflections.map((r) => row(`Reflection: ${pt(r.prompt_key)}`, r.answer))}</dl>
-    <div class="row" style="margin-top:1rem"><span class="small">Confidence ${dots(d.confidence, 'Confidence')}</span><span class="small">Perceived risk ${dots(d.risk, 'Risk')}</span>${d.mood ? html`<span class="chip">Felt ${MOODS[d.mood].toLowerCase()}</span>` : ''}</div></section>
+    <div class="row" style="margin-top:1rem"><span class="small">Confidence ${pctLevel(confPct(d))}</span><span class="small">Risk ${riskTag(d.risk)}</span>${d.mood ? html`<span class="chip">Felt ${MOODS[d.mood].toLowerCase()}</span>` : ''}</div></section>
   <div class="card"><h2>Review plan</h2><p>Review date: <b>${fdate(d.review_date)}</b> &middot; Six-month mark: <b>${fdate(d.six_month_date)}</b></p></div>
   <h2>Reviews (${d.reviews.length})</h2>
   ${d.reviews.length ? d.reviews.map((v, i) => html`<div class="card"><div class="row between"><h3 style="margin:0">Review ${i + 1} &middot; ${fdate(v.review_date)}</h3><div class="row">${matchBadge(v.match)}<a class="btn" href="#/reviews/${v.id}/edit">Edit</a><button class="btn dangerline" data-delrev="${v.id}">Delete</button></div></div>
@@ -234,7 +248,8 @@ export async function decisionDetail(main, id) {
     ${v.recalled_reasoning ? html`<div class="versus" style="margin-bottom:1rem"><div class="then"><h4>Why you wrote you decided, back then</h4>${nl(d.reasons)}</div><div class="now"><h4>Why you remembered deciding, at review time</h4>${nl(v.recalled_reasoning)}</div></div>` : ''}
     <dl style="margin:0"><dt class="muted small">What you learned</dt><dd style="margin:0 0 .6rem">${nl(v.lessons)}</dd>
     ${v.assumptions_correct ? html`<dt class="muted small">Were your assumptions correct?</dt><dd style="margin:0 0 .6rem">${{ yes: 'Yes', partly: 'Partly', no: 'No' }[v.assumptions_correct]}</dd>` : ''}
-    ${v.factors ? html`<dt class="muted small">Factors that affected the result</dt><dd style="margin:0 0 .6rem">${nl(v.factors)}</dd>` : ''}${v.observations ? html`<dt class="muted small">Other observations</dt><dd style="margin:0 0 .6rem">${nl(v.observations)}</dd>` : ''}
+    ${v.wrong_assumptions ? html`<dt class="muted small">Assumptions that turned out wrong</dt><dd style="margin:0 0 .6rem">${nl(v.wrong_assumptions)}</dd>` : ''}${v.biases ? html`<dt class="muted small">Biases you noticed</dt><dd style="margin:0 0 .6rem"><div class="row">${v.biases.split(',').map((k) => html`<span class="chip">${(P.biases || []).find((b) => b.key === k)?.title || k}</span>`)}</div></dd>` : ''}
+    ${v.factors ? html`<dt class="muted small">Factors you overlooked</dt><dd style="margin:0 0 .6rem">${nl(v.factors)}</dd>` : ''}${v.observations ? html`<dt class="muted small">Other observations</dt><dd style="margin:0 0 .6rem">${nl(v.observations)}</dd>` : ''}
     ${v.reflections.map((r) => html`<dt class="muted small">Reflection: ${pt(r.prompt_key)}</dt><dd style="margin:0 0 .6rem">${nl(r.answer)}</dd>`)}
     ${v.process_rating ? html`<dt class="muted small">How good was your decision process? (independent of the result)</dt><dd style="margin:0">${dots(v.process_rating, 'Process')}</dd>` : ''}</dl></div>`)
     : html`<div class="card empty"><h3>No outcome recorded yet</h3><p>When the time comes, record what happened and compare it with what you expected.</p><a class="btn primary" href="#/decisions/${d.id}/review">Record outcome</a></div>`}`.__raw;
@@ -257,28 +272,30 @@ export async function reviewForm(main, id, editReviewId) {
   }
   function full(recalled) {
     main.innerHTML = html`<p><a href="#/decisions/${d.id}">&larr; Back</a></p><div class="pagehead"><div><h1>${editReviewId ? 'Edit review' : 'Record the outcome'}</h1><p class="muted">${d.title}</p></div></div>
-    <section class="sealed"><span class="stamp">&#128274; Your original notes &middot; ${fdate(d.decision_date)}</span><dl style="margin:0"><dt>Why you decided</dt><dd>${nl(d.reasons)}</dd><dt>You expected</dt><dd>${nl(d.expected_outcome)}</dd></dl>
-      <div class="row" style="margin-top:.8rem"><span class="small">Confidence then ${dots(d.confidence, 'Confidence')}</span></div>
+    <section class="sealed"><span class="stamp">&#128274; Your original notes &middot; ${fdate(d.decision_date)}</span><dl style="margin:0"><dt>Decision</dt><dd>${nl(d.selected_option)}</dd><dt>Why you decided</dt><dd>${nl(d.reasons)}</dd><dt>You expected</dt><dd>${nl(d.expected_outcome)}</dd></dl>
+      <div class="row" style="margin-top:.8rem"><span class="small">Confidence then ${pctLevel(confPct(d))}</span><span class="small">Risk ${riskTag(d.risk)}</span>${d.timeframe ? html`<span class="small muted">Expected within ${d.timeframe}</span>` : ''}</div>
       ${(recalled || v.recalled_reasoning) ? html`<dl style="margin:1rem 0 0;border-top:1px dashed var(--line)"><dt>What you remembered just now</dt><dd>${nl(recalled || v.recalled_reasoning)}</dd></dl>` : ''}</section>
     <form class="card" id="rf" novalidate><h2>What happened?</h2>
       ${field('Review date', 'review_date', { type: 'date', req: true, value: v.review_date || localToday() })}
-      ${field('Actual outcome', 'actual_outcome', { req: true, rows: 4, value: v.actual_outcome, hint: 'Describe what really happened, with facts.' })}
-      <div class="fieldset" style="margin-bottom:1rem"><div style="font-weight:600">How did it compare with what you expected? <span class="req">*</span></div>${radio('match', v.match, [['matched', 'Matched'], ['partial', 'Partly matched'], ['not_matched', 'Did not match']])}</div>
-      ${field('What did you learn?', 'lessons', { req: true, rows: 3, value: v.lessons, hint: 'What would you do the same? What would you change?' })}
+      ${field('What actually happened?', 'actual_outcome', { req: true, rows: 4, value: v.actual_outcome, hint: 'Describe what really happened, with facts.' })}
+      <div class="fieldset" style="margin-bottom:1rem"><div style="font-weight:600">Was your prediction accurate? <span class="req">*</span></div>${radio('match', v.match, [['matched', 'Matched'], ['partial', 'Partly matched'], ['not_matched', 'Did not match']])}</div>
+      ${field('What did you learn from this decision?', 'lessons', { req: true, rows: 3, value: v.lessons, hint: 'What would you do the same? What would you change?' })}
       <div class="fieldset" style="margin-bottom:1rem"><div style="font-weight:600">Were your original assumptions correct?</div>${radio('assumptions_correct', v.assumptions_correct, [['yes', 'Yes'], ['partly', 'Partly'], ['no', 'No']])}</div>
+      ${field('Which assumptions were incorrect?', 'wrong_assumptions', { rows: 2, value: v.wrong_assumptions, hint: 'Optional. What did you treat as true that was not?' })}
+      <div class="fieldset"><div style="font-weight:600">Did you experience any cognitive bias?</div><div class="hint muted small">Optional. Tick any that fit. These feed the Bias patterns chart in Analytics.</div><div class="biasgrid">${(P.biases || []).map((b) => html`<label class="biaschk"><input type="checkbox" name="bias" value="${b.key}" ${(v.biases || '').split(',').includes(b.key) ? raw('checked') : ''}><span><b>${b.title}</b><small>${b.hint}</small></span></label>`)}</div></div>
       ${scale('Judge the process, not the result: how good was your thinking at the time?', 'process_rating', v.process_rating, 'Weak', 'Strong', 'A good process can still have a bad outcome, and luck can hide a weak process.')}
-      ${field('Factors that affected the result', 'factors', { rows: 2, value: v.factors, hint: 'Optional.' })}${field('Other observations', 'observations', { rows: 2, value: v.observations, hint: 'Optional.' })}
+      ${field('What factors did you overlook?', 'factors', { rows: 2, value: v.factors, hint: 'Optional. Things outside your view at the time.' })}${field('Other observations', 'observations', { rows: 2, value: v.observations, hint: 'Optional.' })}
       <p class="note small">${P.disclaimer}</p>${rprompts.map((p) => promptBox(p, rf(p.key)))}
       <div class="row end"><a class="btn ghost" href="#/decisions/${d.id}">Cancel</a><button class="btn primary" type="submit">${editReviewId ? 'Save changes' : 'Save review'}</button></div></form>`.__raw;
     const form = $('#rf');
     form.addEventListener('submit', async (e) => {
       e.preventDefault(); const g = (n) => form.elements[n].value.trim(); const sel = (n) => form.querySelector(`input[name="${n}"]:checked`)?.value || null; const pr = form.querySelector('input[name="process_rating"]:checked');
       const body = { review_date: g('review_date'), actual_outcome: g('actual_outcome'), match: sel('match'), lessons: g('lessons'), assumptions_correct: sel('assumptions_correct'), factors: g('factors'), observations: g('observations'),
-        process_rating: pr ? +pr.value : null, reflections: $$('[name^="refl_"]', form).map((t) => ({ prompt_key: t.name.slice(5), answer: t.value.trim() })) };
+        process_rating: pr ? +pr.value : null, wrong_assumptions: g('wrong_assumptions'), biases: $$('input[name="bias"]:checked', form).map((c) => c.value), reflections: $$('[name^="refl_"]', form).map((t) => ({ prompt_key: t.name.slice(5), answer: t.value.trim() })) };
       if (!editReviewId) body.recalled_reasoning = recalled;
       const fields = {}; if (!body.actual_outcome) fields.actual_outcome = 'Describe what happened.'; if (!body.match) fields.match = 'Choose how it compared.'; if (!body.lessons) fields.lessons = 'Write at least one lesson.';
       if (Object.keys(fields).length) { const m = $$('.fieldset', form)[0]; if (fields.match && m) { m.classList.add('invalid'); } return showErrors(form, { message: 'Please fill in the highlighted fields.', fields }); }
-      await submitLock($('button[type=submit]', form), async () => { try { const r = editReviewId ? await api('PUT', '/reviews/' + editReviewId, body) : await api('POST', `/decisions/${id}/reviews`, body); toast(r.message); go('#/decisions/' + d.id); } catch (err) { showErrors(form, err); } });
+      await submitLock($('button[type=submit]', form), async () => { try { const r = editReviewId ? await api('PUT', '/reviews/' + editReviewId, body) : await api('POST', `/decisions/${id}/reviews`, body); toast(r.message); window.dispatchEvent(new Event('data-changed')); go('#/decisions/' + d.id); } catch (err) { showErrors(form, err); } });
     });
   }
   editReviewId ? full('') : blind();
@@ -302,25 +319,40 @@ let charts = [];
 export async function reports(main) {
   const r = await api('GET', '/reports'); charts.forEach((c) => c.destroy()); charts = [];
   const css = getComputedStyle(document.documentElement); const col = (v) => css.getPropertyValue(v).trim();
-  main.innerHTML = html`<div class="pagehead"><div><h1>Analytics</h1><p class="muted">A summary of your reviewed decisions and the patterns in them.</p></div></div>
-  <div class="grid g4" style="margin-bottom:1rem"><div class="card stat" style="margin:0"><b>${r.total}</b><span>Decisions</span></div><div class="card stat good" style="margin:0"><b>${r.reviewed}</b><span>Reviewed</span></div><div class="card stat" style="margin:0"><b>${r.pending}</b><span>Pending review</span></div>
-    <div class="card stat" style="margin:0"><b>${r.reviewed ? Math.round((r.outcomes.matched / r.reviewed) * 100) + '%' : '-'}</b><span>Matched expectations</span></div></div>
+  const rd = r.risk_distribution || { low: 0, medium: 0, high: 0 }; const bp = r.bias_patterns || []; const cal = (r.calibration_pct || []).filter((c) => c.n);
+  const chart = (id, title, sub, cls = '') => html`<section class="card ${cls}"><h2>${title}</h2>${sub ? html`<p class="small muted">${sub}</p>` : ''}<div class="chartbox"><canvas id="${id}" role="img" aria-label="${title}"></canvas></div></section>`;
+  const empty = (title, msg) => html`<section class="card"><h2>${title}</h2><div class="empty" style="padding:2.5rem 1rem"><p class="small" style="margin:0">${msg}</p></div></section>`;
+  main.innerHTML = html`<div class="pagehead"><div><h1>Analytics</h1><p class="muted">Patterns in how you decide, and how your predictions held up.</p></div><a class="btn" href="#/analysis">${icon('file')}Six-month report</a></div>
+  <div class="grid g4" style="margin-bottom:1rem">${kpi('Decisions', r.total, 'layers', 'prim', `${r.pending} not reviewed yet`)}${kpi('Reviewed', r.reviewed, 'check', 'good', r.total ? `${Math.round((r.reviewed / r.total) * 100)}% of all decisions` : '')}
+    ${kpi('Prediction accuracy', r.reviewed ? Math.round((r.outcomes.matched / r.reviewed) * 100) + '%' : '-', 'gauge', '', 'Outcomes that fully matched')}${kpi('Most common bias', bp[0]?.title || '-', 'alert', bp.length ? 'warn' : '', bp[0] ? `Noticed ${bp[0].count} time${bp[0].count === 1 ? '' : 's'}` : 'Tick biases when reviewing')}</div>
   <div class="card"><h2>What your data suggests</h2>${r.insights.length ? r.insights.map((i) => html`<div class="insight"><p><b>${i.text}</b></p><p class="small muted">${i.hint}</p></div>`) : html`<p class="muted">Insights appear after you have reviewed a few decisions (at least three in a group). Keep going.</p>`}
     <p class="note small">${r.note} These are simple counts, not AI predictions or a psychological assessment.</p></div>
-  ${r.reviewed ? html`<div class="grid g2"><div class="card"><h2>Outcomes</h2><div class="chartbox"><canvas id="c1" role="img" aria-label="Outcome breakdown chart"></canvas></div></div>
-  <div class="card"><h2>Does confidence predict results?</h2><p class="small muted">Share of decisions that matched expectations, by the confidence you gave.</p><div class="chartbox"><canvas id="c2" role="img" aria-label="Match rate by confidence chart"></canvas></div></div>
-  <div class="card"><h2>By category</h2><div class="chartbox"><canvas id="c3" role="img" aria-label="Outcomes by category chart"></canvas></div></div>
-  <div class="card"><h2>Decisions over time</h2><div class="chartbox"><canvas id="c4" role="img" aria-label="Decisions per month chart"></canvas></div></div></div>
-  <div class="grid g2"><div class="card"><h2>Process vs. outcome</h2><p class="small muted">You rate your process in each review. Good outcomes can come from luck, and bad ones from bad luck.</p><div class="quad">
+  <div class="chartgrid">
+    ${r.monthly.some((m) => m.avg_confidence_pct != null) ? chart('cTrend', 'Confidence trend', 'Your average confidence per month, when deciding.') : empty('Confidence trend', 'Set a confidence level on your decisions to see this.')}
+    ${r.total ? chart('cCat', 'Decision distribution', 'All decisions by category.') : empty('Decision distribution', 'Record decisions to see this.')}
+    ${cal.length ? chart('cCal', 'Confidence calibration', 'How sure you were vs. how often it actually matched. Well calibrated means the two bars are close.') : empty('Confidence calibration', 'Review decisions that have a confidence level to see this.')}
+    ${r.reviewed ? chart('cOut', 'Decision outcomes', 'Expected vs actual: how your reviewed decisions turned out.') : empty('Decision outcomes', 'Complete a review to see this.')}
+    ${rd.low + rd.medium + rd.high ? chart('cRisk', 'Risk distribution', 'How risky your decisions felt at the time.') : empty('Risk distribution', 'Set a risk level on your decisions to see this.')}
+    ${bp.length ? chart('cBias', 'Bias patterns', 'Biases you noticed in yourself when reviewing.') : empty('Bias patterns', 'When you review a decision, tick any biases you noticed. They will be counted here.')}
+    ${r.reviewed ? chart('cExp', 'Expected vs actual by category', 'Which areas your predictions hold up in.') : ''}
+  </div>
+  ${r.reviewed ? html`<div class="grid g2"><div class="card"><h2>Process vs. outcome</h2><p class="small muted">Decision quality is not the same as confidence or luck. You rate your process in each review.</p><div class="quad">
     <div><b>${r.quadrants.skill}</b>Strong process, good result</div><div><b>${r.quadrants.unlucky}</b>Strong process, disappointing result</div><div><b>${r.quadrants.lucky}</b>Weaker process, good result</div><div><b>${r.quadrants.learn}</b>Weaker process, disappointing result</div></div></div>
-  <div class="card"><h2>Mood when deciding</h2>${r.moods.length ? html`<div class="tablewrap"><table><thead><tr><th>Mood</th><th>Reviewed</th><th>Matched</th></tr></thead><tbody>${r.moods.map((m) => html`<tr><td>${MOODS[m.mood]}</td><td>${m.n}</td><td>${m.match_rate}%</td></tr>`)}</tbody></table></div>` : html`<p class="muted">Add your mood when recording decisions to see this.</p>`}</div></div>` : html`<div class="card empty"><h3>No reviewed decisions yet</h3><p>Charts appear after your first review.</p><a class="btn primary" href="#/analysis">Go to six-month review</a></div>`}`.__raw;
-  if (!r.reviewed || typeof Chart === 'undefined') return;
+  <div class="card"><h2>Mood when deciding</h2>${r.moods.length ? html`<div class="tablewrap"><table><thead><tr><th>Mood</th><th>Reviewed</th><th>Matched</th></tr></thead><tbody>${r.moods.map((m) => html`<tr><td>${MOODS[m.mood]}</td><td>${m.n}</td><td>${m.match_rate}%</td></tr>`)}</tbody></table></div>` : html`<p class="muted">Add your mood when recording decisions to see this.</p>`}</div></div>` : ''}`.__raw;
+  if (typeof Chart === 'undefined') return;
   Chart.defaults.color = col('--muted'); Chart.defaults.font.family = css.getPropertyValue('--font'); Chart.defaults.borderColor = col('--line');
-  const C = { matched: col('--ok'), partial: col('--warn'), not_matched: col('--info') }, mk = (id, cfg) => charts.push(new Chart($('#' + id), { ...cfg, options: { maintainAspectRatio: false, responsive: true, ...cfg.options } }));
-  mk('c1', { type: 'doughnut', data: { labels: ['Matched', 'Partly matched', 'Did not match'], datasets: [{ data: [r.outcomes.matched, r.outcomes.partial, r.outcomes.not_matched], backgroundColor: [C.matched, C.partial, C.not_matched], borderWidth: 0 }] }, options: { plugins: { legend: { position: 'bottom' } } } });
-  mk('c2', { type: 'bar', data: { labels: r.calibration.map((c) => `Confidence ${c.confidence} (n=${c.n})`), datasets: [{ label: '% matched', data: r.calibration.map((c) => c.match_rate), backgroundColor: col('--primary') }] }, options: { scales: { y: { min: 0, max: 100, ticks: { callback: (v) => v + '%' } } }, plugins: { legend: { display: false } } } });
-  mk('c3', { type: 'bar', data: { labels: r.by_category.map((c) => c.category), datasets: [['matched', 'Matched'], ['partial', 'Partly matched'], ['not_matched', 'Did not match']].map(([k, l]) => ({ label: l, data: r.by_category.map((c) => c[k]), backgroundColor: C[k] })) }, options: { scales: { x: { stacked: true }, y: { stacked: true, ticks: { precision: 0 } } }, plugins: { legend: { position: 'bottom' } } } });
-  mk('c4', { type: 'line', data: { labels: r.monthly.map((m) => m.month), datasets: [{ label: 'Decisions', data: r.monthly.map((m) => m.count), borderColor: col('--primary'), backgroundColor: col('--primary'), tension: .3 }] }, options: { scales: { y: { ticks: { precision: 0 }, beginAtZero: true } }, plugins: { legend: { display: false } } } });
+  const C = { matched: col('--ok'), partial: col('--warn-solid'), not_matched: col('--info') };
+  const PAL = [col('--primary'), col('--warn-solid'), col('--info'), col('--insight'), col('--danger'), col('--ok'), col('--notdue')];
+  const mk = (id, cfg) => { const el = $('#' + id); if (el) charts.push(new Chart(el, { ...cfg, options: { maintainAspectRatio: false, responsive: true, ...cfg.options } })); };
+  const pctAxis = { min: 0, max: 100, ticks: { callback: (v) => v + '%' } };
+  const tm = r.monthly.filter((m) => m.avg_confidence_pct != null);
+  mk('cTrend', { type: 'line', data: { labels: tm.map((m) => m.month), datasets: [{ label: 'Average confidence', data: tm.map((m) => m.avg_confidence_pct), borderColor: col('--primary'), backgroundColor: col('--primary-soft'), fill: true, tension: .35, pointRadius: 3 }] }, options: { scales: { y: pctAxis }, plugins: { legend: { display: false } } } });
+  mk('cCat', { type: 'doughnut', data: { labels: r.by_category.map((c) => c.category), datasets: [{ data: r.by_category.map((c) => c.total), backgroundColor: PAL, borderWidth: 0 }] }, options: { cutout: '62%', plugins: { legend: { position: 'right' } } } });
+  mk('cCal', { type: 'bar', data: { labels: cal.map((c) => `${c.label} (n=${c.n})`), datasets: [{ label: 'How sure you were', data: cal.map((c) => c.avg_confidence), backgroundColor: col('--primary') }, { label: 'How often it matched', data: cal.map((c) => c.match_rate), backgroundColor: col('--warn-solid') }] }, options: { scales: { y: pctAxis }, plugins: { legend: { position: 'bottom' } } } });
+  mk('cOut', { type: 'doughnut', data: { labels: ['Successful (matched)', 'Partially successful', 'Unsuccessful (did not match)'], datasets: [{ data: [r.outcomes.matched, r.outcomes.partial, r.outcomes.not_matched], backgroundColor: [C.matched, C.partial, C.not_matched], borderWidth: 0 }] }, options: { cutout: '62%', plugins: { legend: { position: 'right' } } } });
+  mk('cRisk', { type: 'bar', data: { labels: ['Low', 'Medium', 'High'], datasets: [{ label: 'Decisions', data: [rd.low, rd.medium, rd.high], backgroundColor: [col('--ok'), col('--warn-solid'), col('--danger')], borderRadius: 6, maxBarThickness: 56 }] }, options: { scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }, plugins: { legend: { display: false } } } });
+  mk('cBias', { type: 'bar', data: { labels: bp.map((b) => b.title), datasets: [{ label: 'Times noticed', data: bp.map((b) => b.count), backgroundColor: col('--insight'), borderRadius: 5, maxBarThickness: 22 }] }, options: { indexAxis: 'y', scales: { x: { beginAtZero: true, ticks: { precision: 0 } } }, plugins: { legend: { display: false } } } });
+  mk('cExp', { type: 'bar', data: { labels: r.by_category.map((c) => c.category), datasets: [['matched', 'Matched'], ['partial', 'Partly matched'], ['not_matched', 'Did not match']].map(([k, l]) => ({ label: l, data: r.by_category.map((c) => c[k]), backgroundColor: C[k] })) }, options: { scales: { x: { stacked: true }, y: { stacked: true, ticks: { precision: 0 } } }, plugins: { legend: { position: 'bottom' } } } });
 }
 
 /* ---------- account ---------- */
