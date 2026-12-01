@@ -30,7 +30,6 @@ const submitLock = async (btn, fn) => { btn.disabled = true; try { await fn(); }
 
 /* ---------- auth ---------- */
 export function authView(root, mode) {
-  if (mode === 'forgot') return forgotView(root);
   const reg = mode === 'register';
   root.innerHTML = html`<div class="auth"><section class="hero"><div class="row"><div class="brand" style="color:#fff"><span class="logo" style="background:rgba(255,255,255,.2)"><svg viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="stroke:#fff"><path d="M5 12.5l4.5 4.5L19 7"/></svg></span>Decision Journal</div></div>
     <div><h1>Write down why you decided. Check back later.</h1>
@@ -40,7 +39,6 @@ export function authView(root, mode) {
       ${reg ? field('Your name', 'name', { req: true, ph: 'e.g. Ayesha Khan' }) : ''}
       ${field('Email', 'email', { type: 'email', req: true, ph: 'you@example.com' })}
       ${field('Password', 'password', { type: 'password', req: true, hint: reg ? 'At least 8 characters, with a letter and a number.' : '' })}
-      ${reg ? '' : html`<p class="small" style="margin:-.6rem 0 1rem;text-align:right"><a href="#/forgot">Forgot password?</a></p>`}
       <button class="btn primary" style="width:100%;justify-content:center" type="submit">${reg ? 'Create account' : 'Log in'}</button>
       <p class="small" style="margin:1rem 0 0;text-align:center">${reg ? html`Already have an account? <a href="#/login">Log in</a>` : html`New here? <a href="#/register">Create an account</a>`}</p>
       ${state.config.demo && !reg ? html`<p class="note small">Demo mode: log in with <b>demo@example.com</b> / <b>Demo@12345</b></p>` : ''}</form></section></div>`.__raw;
@@ -55,38 +53,6 @@ export function authView(root, mode) {
       } catch (err) { showErrors(form, err); }
     });
   });
-}
-
-/* ---------- forgot password: email a code, then set a new password ---------- */
-function forgotView(root) {
-  let email = '';
-  const frame = (inner) => html`<div class="auth"><section class="hero"><div class="row"><div class="brand" style="color:#fff"><span class="logo" style="background:rgba(255,255,255,.2)"><svg viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="stroke:#fff"><path d="M5 12.5l4.5 4.5L19 7"/></svg></span>Decision Journal</div></div>
-    <div><h1>Locked out? It happens.</h1><ul><li>Enter the email you registered with.</li><li>We send a 6-digit code to that inbox. It works for 15 minutes.</li><li>Choose a new password and you are back in.</li></ul></div><p class="quote">Your journal stays exactly as you left it.</p></section>
-    <section class="authform">${inner}</section></div>`.__raw;
-  function step1() {
-    root.innerHTML = frame(html`<form class="card" id="authform" novalidate><h2>Reset your password</h2><p class="muted small">Enter your account email and we will send you a code.</p>
-      ${field('Email', 'email', { type: 'email', req: true, ph: 'you@example.com', value: email })}
-      <button class="btn primary" style="width:100%" type="submit">Send code</button>
-      <p class="small" style="margin:1rem 0 0;text-align:center"><a href="#/login">Back to log in</a></p></form>`);
-    const form = $('#authform'); form.elements.email.focus();
-    form.addEventListener('submit', async (e) => { e.preventDefault();
-      await submitLock($('button', form), async () => { try { email = form.elements.email.value.trim(); const r = await api('POST', '/auth/forgot', { email }); toast(r.message); step2(r.message); } catch (err) { showErrors(form, err); } }); });
-  }
-  function step2(msg) {
-    root.innerHTML = frame(html`<form class="card" id="authform" novalidate><h2>Check your email</h2><p class="muted small">${msg}</p>
-      <label class="f" for="f_code">6-digit code <span class="req" aria-hidden="true">*</span><input type="text" name="code" id="f_code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" style="letter-spacing:.4em;font-size:1.2rem;text-align:center"></label>
-      ${field('New password', 'password', { type: 'password', req: true, hint: 'At least 8 characters, with a letter and a number.' })}
-      <button class="btn primary" style="width:100%" type="submit">Change password</button>
-      <div class="row between small" style="margin-top:1rem"><button type="button" class="btn ghost sm" id="resend">Send a new code</button><a href="#/login">Back to log in</a></div></form>`);
-    const form = $('#authform'); form.elements.code.focus(); form.elements.password.autocomplete = 'new-password';
-    form.elements.code.addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 6); });
-    $('#resend').addEventListener('click', async () => { try { toast((await api('POST', '/auth/forgot', { email })).message); } catch (err) { toast(err.message, 'err'); } });
-    form.addEventListener('submit', async (e) => { e.preventDefault();
-      await submitLock($('button[type=submit]', form), async () => {
-        try { const r = await api('POST', '/auth/reset', { email, code: form.elements.code.value, password: form.elements.password.value });
-          state.user = r.user; toast(r.message); window.dispatchEvent(new Event('authed')); } catch (err) { showErrors(form, err); } }); });
-  }
-  step1();
 }
 
 /* ---------- dashboard ---------- */

@@ -78,8 +78,8 @@ const ROUTES = [[/^\/$/, (m) => V.dashboard(m)], [/^\/decisions$/, (m) => V.deci
 let seq = 0;
 async function route() {
   const my = ++seq, path = location.hash.replace(/^#/, '') || '/';
-  if (!V.state.user) { if (path === '/register' || path === '/forgot') V.authView(root, path.slice(1)); else { if (path !== '/login') history.replaceState(null, '', '#/login'); V.authView(root, 'login'); } return; }
-  if (path === '/login' || path === '/register' || path === '/forgot') { location.hash = '#/'; return; }
+  if (!V.state.user) { if (path === '/register') V.authView(root, 'register'); else { if (path !== '/login') history.replaceState(null, '', '#/login'); V.authView(root, 'login'); } return; }
+  if (path === '/login' || path === '/register') { location.hash = '#/'; return; }
   if (!$('#main')) shell();
   closeMenus(); crumbs(path); refreshNotes();
   const main = $('#main'); $$('[data-nav]').forEach((a) => { const h = a.dataset.nav.slice(1);
