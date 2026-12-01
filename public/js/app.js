@@ -14,13 +14,13 @@ const dark = () => (document.documentElement.dataset.theme === 'dark' || (!docum
 let mode = null;
 function shell(m) {
   mode = m; const adm = m === 'admin'; disconnectLive();
-  root.innerHTML = html`<div class="shell ${adm ? 'is-admin' : ''}"><aside class="side"><a class="brand" href="${adm ? '#/admin' : '#/'}"><span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"/></svg></span>Decision Journal${adm ? html`<span class="admtag">Admin</span>` : ''}</a>
+  root.innerHTML = html`<div class="shell ${adm ? 'is-admin' : ''}"><aside class="side" id="side"><button class="iconbtn drawer-x" id="closenav" aria-label="Close menu">${icon('x')}</button><a class="brand" href="${adm ? '#/admin' : '#/'}"><span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"/></svg></span>Decision Journal${adm ? html`<span class="admtag">Admin</span>` : ''}</a>
     <div class="eyebrow navlabel">${adm ? 'Administration' : 'Workspace'}</div>
     <nav class="nav" aria-label="Main">${adm ? ADMIN_NAV.map(([h, l, i]) => html`<a href="${h}" data-nav="${h}">${icon(i)}<span>${l}</span></a>`) : NAV.map(([h, l, i, cls]) => html`<a href="${h}" data-nav="${h}" class="${cls || ''}">${icon(i)}<span>${l}</span>${h === '#/reviews' ? html`<span class="count" id="navcount" hidden></span>` : ''}</a>`)}${adm ? html`<a href="#/" class="backlink">${icon('arrow')}<span>My journal</span></a>` : ''}</nav><div class="grow"></div>
     <div id="adminnav"></div>
     <div class="profile"><span class="avatar" id="av1"></span><div class="who"><b id="meName"></b><span id="meMail"></span></div></div>
-    <div class="me" id="me"></div><div class="row sidebtns" hidden><button class="btn" id="logout">Log out</button></div></aside>
-    <div class="content"><header class="topnav"><nav class="crumbs" id="crumbs" aria-label="Breadcrumb"></nav><div class="spacer"></div>
+    <div class="me" id="me"></div><button class="btn drawer-out" id="logout">${icon('logout')}Log out</button></aside>
+    <div class="scrim" id="scrim"></div><div class="content"><header class="topnav"><button class="iconbtn burger" id="opennav" aria-label="Open menu" aria-controls="side" aria-expanded="false">${icon('menu')}</button><nav class="crumbs" id="crumbs" aria-label="Breadcrumb"></nav><div class="spacer"></div>
       <form class="search" id="gsearch" role="search">${icon('search')}<input type="search" name="q" placeholder="${adm ? 'Search users' : 'Search decisions'}" aria-label="${adm ? 'Search users' : 'Search decisions'}"><kbd>/</kbd></form>
       ${adm ? '' : html`<div class="menuwrap"><button class="iconbtn" id="bell" aria-label="Notifications" aria-haspopup="true" aria-expanded="false">${icon('bell')}<span class="pip" id="pip" hidden></span></button><div class="menu" id="bellmenu" role="menu"></div></div>`}
       <button class="iconbtn" id="theme" aria-label="Switch light or dark theme">${icon('moon')}</button>
@@ -28,12 +28,15 @@ function shell(m) {
         <div class="menu" id="usermenu" role="menu"><div class="mhead"><b id="mName" style="display:block;font-size:.88rem"></b><span class="muted small" id="mMail"></span></div>
           ${V.state.user?.role === 'admin' ? (adm ? html`<a href="#/" role="menuitem">${icon('book')}My journal</a>` : html`<a href="#/admin" role="menuitem">${icon('shield')}Admin portal</a>`) : ''}<a href="#/account" role="menuitem">${icon('settings')}Settings</a><button id="theme2" role="menuitem">${icon('moon')}Switch theme</button><button id="logout2" role="menuitem">${icon('logout')}Log out</button></div></div>
     </header><main id="main" tabindex="-1"></main></div></div>`.__raw;
+  const nav = (open) => { document.body.classList.toggle('navopen', open); $('#opennav').setAttribute('aria-expanded', open); };
+  $('#opennav').addEventListener('click', () => nav(true)); $('#closenav').addEventListener('click', () => nav(false)); $('#scrim').addEventListener('click', () => nav(false));
+  $('#side').addEventListener('click', (e) => { if (e.target.closest('a')) nav(false); });
   for (const id of ['#theme', '#theme2']) $(id).addEventListener('click', () => { theme.set(dark() ? 'light' : 'dark'); route(); });
   for (const id of ['#logout', '#logout2']) $(id).addEventListener('click', async () => { try { await api('POST', '/auth/logout'); } catch {} disconnectLive(); V.state.user = null; toast('You have been logged out.'); location.hash = '#/login'; route(); });
   const menus = adm ? [['#userbtn', '#usermenu']] : [['#bell', '#bellmenu'], ['#userbtn', '#usermenu']];
   for (const [b, m] of menus) $(b).addEventListener('click', (e) => { e.stopPropagation(); const open = !$(m).classList.contains('open'); closeMenus(); if (open) { $(m).classList.add('open'); $(b).setAttribute('aria-expanded', 'true'); if (b === '#bell') loadNotes(); } });
   if (!shell.wired) { shell.wired = true; document.addEventListener('click', (e) => { if (!e.target.closest('.menu')) closeMenus(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenus(); if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $('#gsearch input')?.focus(); } }); }
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeMenus(); document.body.classList.remove('navopen'); } if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $('#gsearch input')?.focus(); } }); }
   $('#gsearch').addEventListener('submit', (e) => { e.preventDefault(); const q = e.target.elements.q.value.trim(); e.target.reset();
     if (mode === 'admin') { V.state.pendingUserSearch = q; if (location.hash === '#/admin/users') route(); else location.hash = '#/admin/users'; return; }
     V.state.pendingSearch = q; if (location.hash === '#/decisions') route(); else location.hash = '#/decisions'; });
@@ -113,7 +116,7 @@ async function route() {
   if (path === '/login' || path === '/register') { location.hash = '#/'; return; }
   const want = path.startsWith('/admin') && V.state.user.role === 'admin' ? 'admin' : 'user';
   if (!$('#main') || mode !== want) shell(want);
-  closeMenus(); crumbs(path); if (mode === 'user') refreshNotes();
+  closeMenus(); document.body.classList.remove('navopen'); crumbs(path); if (mode === 'user') refreshNotes();
   const main = $('#main'); $$('[data-nav]').forEach((a) => { const h = a.dataset.nav.slice(1);
     const on = h === '/admin' ? path === '/admin' : h === '/' ? path === '/' : h === '/decisions' ? path === '/decisions' || /^\/decisions\/\d+(\/edit)?$/.test(path) : h === '/reviews' ? path === '/reviews' || /review/.test(path) : path.startsWith(h);
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });

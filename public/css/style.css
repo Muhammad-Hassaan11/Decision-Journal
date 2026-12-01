@@ -351,3 +351,29 @@ tr.item { display: table-row; padding: 0; border: 0; } .dcard.item { border-top:
 @media (max-width: 860px) { .is-admin .side { border-top-color: #1E2B25; } .is-admin .nav a.backlink { margin-top: 0; border-top: 0; padding-top: .35rem; border-radius: var(--radius-sm); } }
 .brand { white-space: nowrap; } .is-admin .brand { font-size: .92rem; gap: .5rem; }
 @media (max-width: 860px) { main .search { display: block; width: 100%; } }
+
+/* ---------- mobile: hamburger + slide-in sidebar (replaces the bottom bar) ---------- */
+.burger, .drawer-x, .scrim, .drawer-out { display: none; }
+@media (max-width: 860px) {
+  .side, .is-admin .side { position: fixed; top: 0; bottom: 0; left: 0; right: auto; width: min(290px, 84vw); height: 100dvh; flex-direction: column; padding: 1rem .85rem; border-top: 0; border-right: 1px solid var(--line); z-index: 40; transform: translateX(-105%); transition: transform 220ms cubic-bezier(.2,.7,.3,1); overflow-y: auto; box-shadow: var(--shadow-lg); }
+  .navopen .side { transform: none; }
+  .side .brand, .side .grow, .side .profile, .side .navlabel { display: flex !important; }
+  .side .navlabel { display: block !important; }
+  .nav, .is-admin .nav { flex-direction: column; width: 100%; justify-content: flex-start; }
+  .nav a, .is-admin .nav a { flex-direction: row; gap: .65rem; font-size: .92rem; padding: .6rem .7rem; }
+  .nav a.hide-sm { display: flex; } .nav .count { display: inline-block; } .nav a[aria-current="page"]::before { display: block; }
+  .nav a svg.i { width: 18px !important; height: 18px !important; }
+  #adminnav { display: block; } #adminnav .navlabel { display: block !important; margin-top: .5rem !important; }
+  .is-admin .nav a.backlink { margin-top: .9rem; border-top: 1px solid rgba(255,255,255,.08); padding-top: .8rem; }
+  .drawer-x { display: grid; position: absolute; top: .75rem; right: .6rem; }
+  .is-admin .drawer-x { color: #C9D8CF; }
+  .drawer-out { display: inline-flex; width: 100%; margin-top: .6rem; }
+  .is-admin .drawer-out { background: transparent; color: #C9D8CF; border-color: rgba(255,255,255,.15); }
+  .scrim { display: block; position: fixed; inset: 0; background: rgba(20,30,25,.45); z-index: 35; opacity: 0; pointer-events: none; transition: opacity 200ms; }
+  .navopen .scrim { opacity: 1; pointer-events: auto; }
+  .navopen { overflow: hidden; }
+  .burger { display: grid; margin-left: -.4rem; }
+  main { padding-bottom: 3rem; }
+  #toasts { bottom: 1rem; }
+}
+@media (max-width: 860px) { .side .brand { padding-right: 2.6rem; } .drawer-x, .drawer-x:hover { background: transparent; border-color: transparent; } .is-admin .drawer-x:hover { color: #fff; } }

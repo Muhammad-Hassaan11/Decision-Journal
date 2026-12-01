@@ -43,7 +43,7 @@ function createApp({ db, demo = false, quiet = false, limits = {} }) {
   app.use('/api', (req, res, next) => next(new AppError(404, 'That address does not exist.')));
 
   app.use('/vendor/chart.js', express.static(path.join(__dirname, '..', 'node_modules', 'chart.js', 'dist', 'chart.umd.js'), { maxAge: '7d' }));
-  app.use(express.static(path.join(__dirname, '..', 'public'), { setHeaders: (res, p) => { if (p.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache'); } }));
+  app.use(express.static(path.join(__dirname, '..', 'public'), { setHeaders: (res, p) => { if (/\.(html|js|css)$/.test(p)) res.setHeader('Cache-Control', 'no-cache'); } }));
   app.get(/^\/(?!api).*/, (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')));
 
   // Central error handler: friendly message to the user, details only in the server log.
