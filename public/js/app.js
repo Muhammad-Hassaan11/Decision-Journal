@@ -3,7 +3,7 @@ import { html, $, $$, api, toast, icon, fdate } from './lib.js';
 import * as V from './views.js';
 
 const NAV = [['#/', 'Overview', 'home'], ['#/decisions', 'My Decisions', 'list'], ['#/decisions/new', 'New Decision', 'plus', 'hide-sm'], ['#/reviews', 'Reviews', 'clock'],
-  ['#/reports', 'Analytics', 'chart'], ['#/analysis', 'Reports', 'file', 'hide-sm'], ['#/account', 'Settings', 'settings']];
+  ['#/reports', 'Analytics', 'chart'], ['#/analysis', 'Reports', 'file', 'hide-sm'], ['#/account', 'Settings', 'settings', 'hide-sm']];
 const root = $('#root');
 const theme = { get: () => localStorage.getItem('dj_theme'), set(t) { try { localStorage.setItem('dj_theme', t); } catch {} document.documentElement.dataset.theme = t; } };
 try { if (theme.get()) document.documentElement.dataset.theme = theme.get(); } catch {}
