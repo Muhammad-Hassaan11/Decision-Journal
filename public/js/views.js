@@ -99,10 +99,11 @@ export async function decisions(main) {
 
 /* ---------- decision form (new / edit) ---------- */
 const TEMPLATES = {
-  job: { category: 'Career', alternatives: 'Option A: \nOption B: \nOption C: Stay as I am', assumptions: 'Salary / growth / people will be...', title: 'Job offer: ' },
-  study: { category: 'Education', alternatives: 'Option A: \nOption B: ', assumptions: 'I will enjoy / the workload will be...', title: 'Course choice: ' },
-  buy: { category: 'Finance', alternatives: 'Buy now\nBuy later\nDo not buy', assumptions: 'My income will stay about the same.', title: 'Purchase: ' },
-  invest: { category: 'Finance', alternatives: 'Invest\nKeep as savings\nSpend on something else', assumptions: 'I will not need this money for...', title: 'Money decision: ' },
+  job: { category: 'Career', title: 'Job offer: ' },
+  study: { category: 'Education', title: 'Course choice: ' },
+  buy: { category: 'Finance', title: 'Purchase: ' },
+  invest: { category: 'Finance', title: 'Money decision: ' },
+  other: { category: 'Other', title: '' },
 };
 export async function decisionForm(main, id) {
   const P = await getPrompts(); const edit = !!id; let d = {};
@@ -114,7 +115,7 @@ export async function decisionForm(main, id) {
     <label class="row small" style="cursor:pointer"><input type="checkbox" id="quick"> Quick mode (required fields only)</label></div>
   <form class="card" id="df" novalidate><ol class="steps" aria-label="Progress">${STEPS.map((s, i) => html`<li class="${i === 0 ? 'on' : ''}">${s}</li>`)}</ol>
   <section class="step on" data-step="0"><h2>What are you deciding?</h2>
-    ${!edit ? html`<label class="f opt">Start from a template <span class="hint">Optional. Fills in a few helpful starting points.</span><select id="tpl"><option value="">No template</option><option value="job">Job offer</option><option value="study">Course or degree choice</option><option value="buy">Big purchase</option><option value="invest">Money or investment</option></select></label>` : ''}
+    ${!edit ? html`<label class="f opt">Start from a template <span class="hint">Optional. Fills in a few helpful starting points.</span><select id="tpl"><option value="">No template</option><option value="job">Job offer</option><option value="study">Course or degree choice</option><option value="buy">Big purchase</option><option value="invest">Money or investment</option><option value="other">Other</option></select></label>` : ''}
     ${field('Title', 'title', { req: true, value: d.title, ph: 'e.g. Accept the internship offer' })}
     <label class="f" for="f_category">Category <span class="req" aria-hidden="true">*</span><select name="category" id="f_category"><option value="">Choose a category</option>${CATEGORIES.map((c) => html`<option ${d.category === c ? raw('selected') : ''}>${c}</option>`)}</select></label>
     ${field('Date of decision', 'decision_date', { type: 'date', req: true, value: date0, hint: 'When you made (or will make) the choice.' })}
@@ -123,9 +124,7 @@ export async function decisionForm(main, id) {
     ${field('What did you choose?', 'selected_option', { req: true, value: d.selected_option, ph: 'The option you picked or the action you will take' })}
     ${field('Why? Your main reasons', 'reasons', { req: true, rows: 4, value: d.reasons })}
     ${field('What do you expect to happen?', 'expected_outcome', { req: true, rows: 3, value: d.expected_outcome, hint: 'Be specific enough that you can check it later.' })}
-    ${field('Other options you considered', 'alternatives', { rows: 3, value: d.alternatives, opt: true, hint: 'Optional. One per line works well.' })}
-    ${field('Evidence you used', 'evidence', { rows: 2, value: d.evidence, opt: true, hint: 'Optional. Facts, numbers, advice you relied on.' })}
-    ${field('Assumptions you are making', 'assumptions', { rows: 2, value: d.assumptions, opt: true, hint: 'Optional. Things you are treating as true but have not confirmed.' })}</section>
+    ${field('Evidence you used', 'evidence', { rows: 2, value: d.evidence, opt: true, hint: 'Optional. Facts, numbers, advice you relied on.' })}</section>
   <section class="step" data-step="2"><h2>Your mindset</h2>
     ${scale('How confident are you that this is the right call?', 'confidence', d.confidence, 'Very low', 'Very high', 'Rate it now. You will see how well it holds up later.')}
     ${scale('How risky does it feel?', 'risk', d.risk, 'Very low', 'Very high', 'How much could go wrong?')}
@@ -151,12 +150,12 @@ export async function decisionForm(main, id) {
   form.elements.decision_date.addEventListener('change', (e) => { if (!reviewTouched && e.target.value) form.elements.review_date.value = addMonths(e.target.value, 6); });
   form.elements.review_date.addEventListener('input', () => { reviewTouched = true; });
   $$('[data-m]', form).forEach((b) => b.addEventListener('click', () => { form.elements.review_date.value = addMonths(form.elements.decision_date.value || localToday(), +b.dataset.m); reviewTouched = true; }));
-  $('#tpl')?.addEventListener('change', (e) => { const t = TEMPLATES[e.target.value]; if (!t) return; form.elements.category.value = t.category; form.elements.alternatives.value = t.alternatives; form.elements.assumptions.value = t.assumptions; if (!form.elements.title.value) form.elements.title.value = t.title; });
+  $('#tpl')?.addEventListener('change', (e) => { const t = TEMPLATES[e.target.value]; if (!t) return; form.elements.category.value = t.category; if (!form.elements.title.value) form.elements.title.value = t.title; });
   form.addEventListener('submit', async (e) => {
     e.preventDefault(); const quick = form.classList.contains('quick'); if (!check(0) || !check(1)) return;
     const g = (n) => form.elements[n].value.trim(); const rad = (n) => { const c = form.querySelector(`input[name="${n}"]:checked`); return c ? +c.value : null; };
     const body = { title: g('title'), category: g('category'), decision_date: g('decision_date'), description: g('description'), selected_option: g('selected_option'), reasons: g('reasons'), expected_outcome: g('expected_outcome'),
-      alternatives: g('alternatives'), evidence: g('evidence'), assumptions: g('assumptions'), confidence: rad('confidence'), risk: rad('risk'), mood: g('mood') || null, premortem: g('premortem'), notes: g('notes'),
+      alternatives: d.alternatives || '', evidence: g('evidence'), assumptions: d.assumptions || '', confidence: rad('confidence'), risk: rad('risk'), mood: g('mood') || null, premortem: g('premortem'), notes: g('notes'),
       review_date: g('review_date') || addMonths(g('decision_date'), 6), reflections: $$('[name^="refl_"]', form).map((t) => ({ prompt_key: t.name.slice(5), answer: t.value.trim() })) };
     if (quick && !edit) { body.review_date = addMonths(body.decision_date, 6); }
     await submitLock($(quick ? '#qsave' : '#save'), async () => {
