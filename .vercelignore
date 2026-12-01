@@ -1,0 +1,7 @@
+server/
+tests/
+data/
+docs/
+index.js
+*.bat
+.env
