@@ -1,5 +1,5 @@
 // All screens. Each view receives the <main> element and fills it.
-import { html, raw, $, $$, api, ApiError, toast, confirmDialog, fdate, addMonths, localToday, MATCH, statusBadge, matchBadge, dueText, dots, CATEGORIES, MOODS, nl } from './lib.js';
+import { html, raw, $, $$, api, ApiError, toast, confirmDialog, fdate, addMonths, localToday, MATCH, statusBadge, matchBadge, dueText, dots, CATEGORIES, MOODS, nl, icon, level, RISK } from './lib.js';
 
 export const state = { user: null, config: {}, prompts: null };
 const go = (h) => { location.hash = h; };
@@ -32,8 +32,9 @@ const submitLock = async (btn, fn) => { btn.disabled = true; try { await fn(); }
 export function authView(root, mode) {
   const reg = mode === 'register';
   root.innerHTML = html`<div class="auth"><section class="hero"><div class="row"><div class="brand" style="color:#fff"><span class="logo" style="background:rgba(255,255,255,.2)"><svg viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="stroke:#fff"><path d="M5 12.5l4.5 4.5L19 7"/></svg></span>Decision Journal</div></div>
-    <h1>Write down why you decided. Check back later.</h1>
-    <ul><li>Save your reasoning before you know how things turn out.</li><li>Come back after six months and compare what you expected with what happened.</li><li>Spot habits in your own thinking. Everything stays private on this computer.</li></ul></section>
+    <div><h1>Write down why you decided. Check back later.</h1>
+    <ul><li>Save your reasoning before you know how things turn out.</li><li>Come back after six months and compare what you expected with what happened.</li><li>Spot recurring habits and biases in your own thinking. Your journal stays private.</li></ul></div>
+    <p class="quote">&ldquo;What decisions am I waiting to learn from?&rdquo;</p></section>
     <section class="authform"><form class="card" id="authform" novalidate><h2>${reg ? 'Create your account' : 'Welcome back'}</h2><p class="muted small">${reg ? 'It takes less than a minute.' : 'Log in to open your journal.'}</p>
       ${reg ? field('Your name', 'name', { req: true, ph: 'e.g. Ayesha Khan' }) : ''}
       ${field('Email', 'email', { type: 'email', req: true, ph: 'you@example.com' })}
@@ -58,43 +59,89 @@ export function authView(root, mode) {
 export async function dashboard(main) {
   const d = await api('GET', '/dashboard'); const hr = new Date().getHours();
   const greet = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening'; const rev = d.outcomes.matched + d.outcomes.partial + d.outcomes.not_matched;
-  main.innerHTML = html`<div class="pagehead"><div><h1>${greet}, ${state.user.name.split(' ')[0]}</h1><p class="muted">${d.total ? 'Here is where your journal stands today.' : 'Your journal is empty. Let us fix that.'}</p></div><a class="btn primary" href="#/decisions/new">+ New decision</a></div>
-  ${d.has_sample ? html`<div class="banner"><span><b>You are looking at sample data.</b> Remove it whenever you are ready to start your own.</span><button class="btn" id="rmsample">Remove sample data</button></div>` : ''}
-  ${!d.total ? html`<div class="card"><h2>How it works</h2><div class="grid g2"><div><h3>1. Record a decision</h3><p class="muted">Write what you chose and why. This is saved exactly as you wrote it.</p></div><div><h3>2. Pick a review date</h3><p class="muted">Six months is suggested. Long enough for results to show.</p></div><div><h3>3. Look back</h3><p class="muted">Compare what you expected with what happened, and note what you learned.</p></div><div><h3>4. See your patterns</h3><p class="muted">Reports show where your judgment is strong and where to slow down.</p></div></div>
-    <div class="row" style="margin-top:1rem"><a class="btn primary" href="#/decisions/new">Record your first decision</a><button class="btn" id="addsample">Try it with sample data</button></div></div>` : html`
-  <div class="grid g4" style="margin-bottom:1rem">
-    <div class="card stat" style="margin:0"><b>${d.total}</b><span>Decisions recorded</span></div>
-    <div class="card stat ${d.due_now ? 'warn' : ''}" style="margin:0"><b>${d.due_now}</b><span>Reviews due now</span></div>
-    <div class="card stat good" style="margin:0"><b>${d.completed}</b><span>Reviews completed</span></div>
-    <div class="card stat" style="margin:0"><b>${d.awaiting_six_month}</b><span>Awaiting six-month review</span></div></div>
-  <div class="grid g2"><div class="card"><h2>Needs your attention</h2>${d.attention.length ? html`<ul class="list">${d.attention.map((x) => html`<li class="item"><div><a class="title" href="#/decisions/${x.id}">${x.title}</a><div class="meta">${statusBadge(x.status)}<span class="muted small">${x.status === 'Overdue' ? `${x.days_overdue} days overdue` : 'due today'}</span></div></div><a class="btn" href="#/decisions/${x.id}/review">Review now</a></li>`)}</ul>` : html`<div class="empty"><h3>You are all caught up</h3><p>No reviews are waiting. Nice work.</p></div>`}</div>
-  <div class="card"><h2>How outcomes compared with expectations</h2>${rev ? html`<div class="bar" role="img" aria-label="${d.outcomes.matched} matched, ${d.outcomes.partial} partly matched, ${d.outcomes.not_matched} did not match">${['matched', 'partial', 'not_matched'].map((k) => html`<i class="c-${k}" style="width:${(d.outcomes[k] / rev) * 100}%"></i>`)}</div>
-    <div class="legend">${['matched', 'partial', 'not_matched'].map((k) => html`<span><b class="c-${k}"></b>${MATCH[k]}: ${d.outcomes[k]}</span>`)}</div><p class="note small">A result that did not match is information, not a failure. Open Reports to see why.</p>` : html`<div class="empty"><h3>No outcomes yet</h3><p>Complete a review to see this chart.</p></div>`}</div></div>
-  <div class="card"><h2>Recent decisions</h2><ul class="list">${d.recent.map((x) => html`<li class="item"><div><a class="title" href="#/decisions/${x.id}">${x.title}</a><div class="meta"><span class="chip">${x.category}</span><span class="muted small">${fdate(x.decision_date)}</span></div></div><div class="row">${matchBadge(x.match)}${statusBadge(x.status)}</div></li>`)}</ul><a href="#/decisions">See all decisions</a></div>`}`.__raw;
-  $('#addsample')?.addEventListener('click', async () => { try { toast((await api('POST', '/sample')).message); dashboard(main); } catch (e) { toast(e.message, 'err'); } });
-  $('#rmsample')?.addEventListener('click', async () => { if (await confirmDialog('Remove sample data?', 'Only the sample decisions are removed. Your own entries stay.', 'Remove')) { toast((await api('DELETE', '/sample')).message); dashboard(main); } });
+  const overdue = d.attention.filter((x) => x.status === 'Overdue').length;
+  main.innerHTML = html`<div class="welcome"><div><div class="eyebrow" style="margin-bottom:.4rem">${new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</div><h1>${greet}, ${state.user.name.split(' ')[0]}. Let&rsquo;s reflect on your decisions.</h1><p>Track your thinking, evaluate your predictions, and learn from your experiences.</p></div><a class="btn primary" href="#/decisions/new">${icon('plus')}New Decision</a></div>
+  ${d.has_sample ? html`<div class="banner"><span><b>You are looking at sample data.</b> Remove it whenever you are ready to start your own.</span><button class="btn sm" id="rmsample">Remove sample data</button></div>` : ''}
+  ${!d.total ? html`<div class="card" style="padding:1.75rem"><div class="eyebrow">Getting started</div><h2 style="font-size:1.2rem;margin:.3rem 0 1.2rem">How your journal works</h2><div class="grid g4"><div><h3>1. Record a decision</h3><p class="muted small">Write what you chose and why. It is saved exactly as you wrote it.</p></div><div><h3>2. Pick a review date</h3><p class="muted small">Six months is suggested. Long enough for results to show.</p></div><div><h3>3. Look back</h3><p class="muted small">Compare what you expected with what happened, and note what you learned.</p></div><div><h3>4. See your patterns</h3><p class="muted small">Analytics show where your judgment is strong and where to slow down.</p></div></div>
+    <div class="row" style="margin-top:1.2rem"><a class="btn primary" href="#/decisions/new">Record your first decision</a><button class="btn" id="addsample">Try it with sample data</button></div></div>` : html`
+  <div class="bento">
+    <section class="card waiting span-7"><div class="cardhead" style="align-items:flex-start"><div><div class="eyebrow">Needs your attention</div><p class="q">What decisions am I waiting to learn from?</p><p class="muted small" style="margin:0">${d.due_now ? `${d.due_now} review${d.due_now === 1 ? ' is' : 's are'} ready${overdue ? `, ${overdue} overdue` : ''}.` : 'Nothing is due right now.'}</p></div><a href="#/reviews">All reviews</a></div>
+      ${d.attention.length ? html`<ul class="wl">${d.attention.map((x) => html`<li class="${x.status === 'Overdue' ? 'overdue' : ''}"><div><a class="title" href="#/decisions/${x.id}">${x.title}</a><div class="meta" style="margin-top:.3rem;display:flex;gap:.5rem;flex-wrap:wrap;align-items:center">${statusBadge(x.status)}<span class="chip">${x.category}</span><span class="muted small">${x.status === 'Overdue' ? `${x.days_overdue} days overdue` : 'due today'}</span></div></div><a class="btn sm ${x.status === 'Overdue' ? 'primary' : ''}" href="#/decisions/${x.id}/review">Review now</a></li>`)}</ul>`
+        : html`<div class="empty" style="padding:1.25rem"><h3>You are all caught up</h3><p class="small" style="margin:0">No reviews are waiting. Nice work.</p></div>`}
+      ${d.upcoming?.length ? html`<div class="eyebrow" style="margin:1.2rem 0 .3rem">Coming up next</div><ul class="list">${d.upcoming.slice(0, 3).map((x) => html`<li class="item" style="padding:.55rem 0"><a class="title small" href="#/decisions/${x.id}">${x.title}</a><span class="muted small">in ${x.days_left} day${x.days_left === 1 ? '' : 's'} &middot; ${fdate(x.review_date)}</span></li>`)}</ul>` : ''}
+    </section>
+    <div class="span-5 grid" style="grid-template-columns:1fr 1fr;align-content:start">
+      ${kpi('Total decisions', d.total, 'layers', 'prim', 'All entries in your journal')}
+      ${kpi('Reviews due now', d.due_now, 'hourglass', overdue ? 'alert' : d.due_now ? 'warn' : '', `${d.pending} pending in total`)}
+      ${kpi('Completed reviews', d.completed, 'check', 'good', d.total ? `${Math.round((d.completed / d.total) * 100)}% of decisions` : '')}
+      ${kpi('Average confidence', d.avg_confidence != null ? html`${d.avg_confidence}<small style="font-size:.9rem;color:var(--muted)"> / 5</small>` : '-', 'gauge', '', 'At decision time, not accuracy')}
+    </div>
+    <section class="card span-8"><div class="cardhead"><div><h2>Decision activity</h2><p class="muted small" style="margin:0">Decisions recorded per month, last 12 months</p></div></div><div class="chartbox sm"><canvas id="actChart" aria-label="Decisions recorded per month" role="img"></canvas></div></section>
+    <section class="card span-4"><div class="cardhead"><h2>Expected vs actual</h2><a href="#/reports">Analytics</a></div>${rev ? html`<div class="bar" role="img" aria-label="${d.outcomes.matched} matched, ${d.outcomes.partial} partly matched, ${d.outcomes.not_matched} did not match">${['matched', 'partial', 'not_matched'].map((k) => html`<i class="c-${k}" style="width:${(d.outcomes[k] / rev) * 100}%"></i>`)}</div>
+      <div class="legend" style="flex-direction:column;gap:.35rem">${['matched', 'partial', 'not_matched'].map((k) => html`<span><b class="c-${k}"></b>${MATCH[k]}: <strong style="color:var(--text)">${d.outcomes[k]}</strong></span>`)}</div><p class="note small" style="margin-bottom:0">A result that did not match is information, not a failure.</p>` : html`<div class="empty" style="padding:1rem"><h3>No outcomes yet</h3><p class="small">Complete a review to see how your expectations held up.</p></div>`}</section>
+  </div>
+  <section class="card" style="padding:0;overflow:hidden"><div class="cardhead" style="padding:1.1rem 1.25rem 0"><h2>Recent decisions</h2><a href="#/decisions">See all decisions</a></div>
+    <div class="tablewrap" style="margin-top:.6rem"><table class="dt"><thead><tr><th>Decision</th><th>Category</th><th>Confidence</th><th>Risk</th><th>Created</th><th>Status</th></tr></thead>
+    <tbody>${d.recent.map((x) => html`<tr><td><a href="#/decisions/${x.id}">${x.title}</a></td><td><span class="chip">${x.category}</span></td><td>${level(x.confidence, 'Confidence')}</td><td>${level(x.risk, 'Risk', 'risk')}</td><td class="muted">${fdate(x.decision_date)}</td><td><div class="row" style="flex-wrap:nowrap">${statusBadge(x.status)}${matchBadge(x.match)}</div></td></tr>`)}</tbody></table></div></section>`}`.__raw;
+  $('#addsample')?.addEventListener('click', async () => { try { toast((await api('POST', '/sample')).message); window.dispatchEvent(new Event('data-changed')); dashboard(main); } catch (e) { toast(e.message, 'err'); } });
+  $('#rmsample')?.addEventListener('click', async () => { if (await confirmDialog('Remove sample data?', 'Only the sample decisions are removed. Your own entries stay.', 'Remove')) { toast((await api('DELETE', '/sample')).message); window.dispatchEvent(new Event('data-changed')); dashboard(main); } });
+  const cv = $('#actChart'); if (cv && typeof Chart !== 'undefined' && d.activity) {
+    const css = getComputedStyle(document.documentElement); const col = (v) => css.getPropertyValue(v).trim();
+    Chart.defaults.font.family = css.getPropertyValue('--font'); Chart.defaults.color = col('--muted');
+    const M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    new Chart(cv, { type: 'bar', data: { labels: d.activity.map((a) => M[+a.month.slice(5) - 1]), datasets: [{ label: 'Decisions', data: d.activity.map((a) => a.count), backgroundColor: col('--primary'), borderRadius: 5, maxBarThickness: 26 }] },
+      options: { maintainAspectRatio: false, responsive: true, plugins: { legend: { display: false } }, scales: { x: { grid: { display: false }, border: { display: false } }, y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: col('--line') }, border: { display: false } } } } });
+  }
+}
+const kpi = (label, value, ic, cls, sub) => html`<div class="card stat ${cls}" style="margin:0"><div class="top"><span>${label}</span><span class="ico">${icon(ic)}</span></div><b>${value}</b><small>${sub}</small></div>`;
+
+/* ---------- reviews ---------- */
+export async function reviews(main) {
+  const [due, over, notyet, done] = await Promise.all(['Due', 'Overdue', 'Not Yet Due', 'Completed'].map((s) => api('GET', '/decisions?sort=review&status=' + encodeURIComponent(s))));
+  const waiting = [...over.decisions, ...due.decisions];
+  const rowItem = (x, extra) => html`<li class="item"><div><a class="title" href="#/decisions/${x.id}">${x.title}</a><div class="meta">${statusBadge(x.status)}<span class="chip">${x.category}</span><span class="muted small">${dueText(x)} &middot; ${fdate(x.review_date)}</span></div></div>${extra}</li>`;
+  main.innerHTML = html`<div class="pagehead"><div><h1>Reviews</h1><p class="muted">Revisit past decisions and compare what you expected with what actually happened.</p></div><a class="btn" href="#/analysis">${icon('file')}Six-month analysis</a></div>
+  <section class="card waiting"><div class="cardhead"><div><div class="eyebrow">Ready now</div><p class="q">What decisions am I waiting to learn from?</p></div><span class="muted small">${waiting.length} waiting</span></div>
+    ${waiting.length ? html`<ul class="wl">${waiting.map((x) => html`<li class="${x.status === 'Overdue' ? 'overdue' : ''}"><div><a class="title" href="#/decisions/${x.id}">${x.title}</a><div style="margin-top:.3rem;display:flex;gap:.5rem;flex-wrap:wrap;align-items:center">${statusBadge(x.status)}<span class="chip">${x.category}</span><span class="muted small">${dueText(x)}</span></div></div><a class="btn sm primary" href="#/decisions/${x.id}/review">Start review</a></li>`)}</ul>`
+      : html`<div class="empty" style="padding:1.25rem"><div class="ico">${icon('check')}</div><h3>You are all caught up</h3><p class="small" style="margin:0">No reviews are due. Upcoming ones are listed below.</p></div>`}</section>
+  <div class="grid g2"><section class="card"><div class="cardhead"><h2>Upcoming</h2><span class="muted small">${notyet.total}</span></div>${notyet.decisions.length ? html`<ul class="list">${notyet.decisions.slice(0, 10).map((x) => rowItem(x, ''))}</ul>` : html`<p class="muted small">Nothing scheduled yet.</p>`}</section>
+  <section class="card"><div class="cardhead"><h2>Completed</h2><span class="muted small">${done.total}</span></div>${done.decisions.length ? html`<ul class="list">${done.decisions.slice(0, 10).map((x) => rowItem(x, matchBadge(x.latest_match)))}</ul>` : html`<p class="muted small">Completed reviews will appear here.</p>`}</section></div>`.__raw;
 }
 
 /* ---------- decision list ---------- */
 export async function decisions(main) {
-  main.innerHTML = html`<div class="pagehead"><div><h1>My decisions</h1><p class="muted">Search and filter everything you have recorded.</p></div><a class="btn primary" href="#/decisions/new">+ New decision</a></div>
-  <form class="card filters" id="flt" role="search"><label>Search title<input type="text" name="q" placeholder="Type a few words"></label>
+  const pre = state.pendingSearch || ''; state.pendingSearch = ''; let view = 'table'; try { view = localStorage.getItem('dj_view') || 'table'; } catch {}
+  main.innerHTML = html`<div class="pagehead"><div><h1>My decisions</h1><p class="muted">Search and filter everything you have recorded.</p></div><a class="btn primary" href="#/decisions/new">${icon('plus')}New Decision</a></div>
+  <form class="card filters" id="flt" role="search"><label class="wide">Search<input type="text" name="q" placeholder="Search by title" value="${pre}"></label>
     <label>Category<select name="category"><option value="">All</option>${CATEGORIES.map((c) => html`<option>${c}</option>`)}</select></label>
-    <label>Review status<select name="status"><option value="">All</option>${['Not Yet Due', 'Due', 'Overdue', 'Completed'].map((c) => html`<option>${c}</option>`)}</select></label>
+    <label>Status<select name="status"><option value="">All</option>${['Not Yet Due', 'Due', 'Overdue', 'Completed'].map((c) => html`<option>${c}</option>`)}</select></label>
+    <label>Confidence<select name="conf"><option value="">Any</option><option value="low">Low (1-2)</option><option value="mid">Medium (3)</option><option value="high">High (4-5)</option></select></label>
+    <label>Risk<select name="risk"><option value="">Any</option><option value="low">Low (1-2)</option><option value="mid">Medium (3)</option><option value="high">High (4-5)</option></select></label>
     <label>Outcome<select name="outcome"><option value="">All</option><option value="matched">Matched</option><option value="partial">Partly matched</option><option value="not_matched">Did not match</option><option value="none">Not recorded yet</option></select></label>
     <label>From<input type="date" name="from"></label><label>To<input type="date" name="to"></label>
     <label>Sort by<select name="sort"><option value="">Newest first</option><option value="review">Review date</option><option value="title">Title A-Z</option></select></label><button type="button" class="btn" id="clr">Clear filters</button></form>
   <div id="results" aria-live="polite"></div>`.__raw;
   const form = $('#flt'); let timer;
+  const band = (v, n) => !v || (!!n && (v === 'low' ? n <= 2 : v === 'mid' ? n === 3 : n >= 4));
   async function load() {
-    const q = new URLSearchParams([...new FormData(form)].filter(([, v]) => v)).toString();
-    const r = await api('GET', '/decisions?' + q); const filtered = q.length > 0;
-    $('#results').innerHTML = (r.decisions.length ? html`<div class="card"><p class="muted small">${r.total} decision${r.total === 1 ? '' : 's'}</p><ul class="list">${r.decisions.map((x) => html`<li class="item"><div><a class="title" href="#/decisions/${x.id}">${x.title}</a><div class="meta"><span class="chip">${x.category}</span><span class="muted small">${fdate(x.decision_date)}</span><span class="small muted">Confidence ${dots(x.confidence, 'Confidence')}</span></div></div><div class="row">${matchBadge(x.latest_match)}${statusBadge(x.status)}</div></li>`)}</ul></div>`
-      : html`<div class="card empty"><h3>${filtered ? 'No decisions match these filters' : 'No decisions yet'}</h3><p>${filtered ? 'Try removing a filter or searching different words.' : 'Record your first decision to start your journal.'}</p><a class="btn ${filtered ? '' : 'primary'}" href="#/decisions${filtered ? '' : '/new'}" id="${filtered ? 'clr2' : ''}">${filtered ? 'Clear filters' : 'Record a decision'}</a></div>`).__raw;
-    $('#clr2')?.addEventListener('click', (e) => { e.preventDefault(); form.reset(); load(); });
+    const fd = [...new FormData(form)].filter(([, v]) => v); const conf = form.elements.conf.value, risk = form.elements.risk.value;
+    const q = new URLSearchParams(fd.filter(([k]) => k !== 'conf' && k !== 'risk')).toString();
+    const r = await api('GET', '/decisions?' + q); const filtered = fd.length > 0;
+    const list = r.decisions.filter((x) => band(conf, x.confidence) && band(risk, x.risk));
+    const seg = html`<div class="seg" role="group" aria-label="View"><button type="button" data-view="table" aria-pressed="${view === 'table'}">${icon('table')}Table</button><button type="button" data-view="cards" aria-pressed="${view === 'cards'}">${icon('grid')}Cards</button></div>`;
+    const head = html`<div class="row between" style="margin-bottom:.75rem"><span class="muted small">${list.length} decision${list.length === 1 ? '' : 's'}</span>${seg}</div>`;
+    const body = view === 'cards' ? html`<ul class="dgrid list">${list.map((x) => html`<li class="dcard item"><div class="row between" style="width:100%"><span class="chip">${x.category}</span>${statusBadge(x.status)}</div><a class="title" href="#/decisions/${x.id}">${x.title}</a>
+        <div class="row" style="gap:1rem"><span class="small muted">Confidence ${level(x.confidence, 'Confidence')}</span><span class="small muted">Risk ${level(x.risk, 'Risk', 'risk')}</span></div>
+        <div class="foot" style="width:100%"><span>Created ${fdate(x.decision_date)}</span><span>Review ${fdate(x.review_date)}</span>${matchBadge(x.latest_match)}</div></li>`)}</ul>`
+      : html`<div class="card" style="padding:0;overflow:hidden"><div class="tablewrap"><table class="dt"><thead><tr><th>Title</th><th>Category</th><th>Confidence</th><th>Risk</th><th>Created</th><th>Review date</th><th>Status</th></tr></thead>
+        <tbody>${list.map((x) => html`<tr class="item"><td><a class="title" href="#/decisions/${x.id}">${x.title}</a></td><td><span class="chip">${x.category}</span></td><td>${level(x.confidence, 'Confidence')}</td><td>${level(x.risk, 'Risk', 'risk')}</td><td class="muted">${fdate(x.decision_date)}</td><td class="muted">${fdate(x.review_date)}</td><td><div class="row" style="flex-wrap:nowrap">${statusBadge(x.status)}${matchBadge(x.latest_match)}</div></td></tr>`)}</tbody></table></div></div>`;
+    $('#results').innerHTML = (list.length ? html`${head}${body}`
+      : html`<div class="card empty"><div class="ico">${icon('search')}</div><h3>${filtered ? 'No decisions match these filters' : 'No decisions yet'}</h3><p>${filtered ? 'Try removing a filter or searching different words.' : 'Record your first decision to start your journal.'}</p><a class="btn ${filtered ? '' : 'primary'}" href="#/decisions${filtered ? '' : '/new'}" id="${filtered ? 'clr2' : ''}">${filtered ? 'Clear filters' : 'Record a decision'}</a></div>`).__raw;
+    $('#clr2')?.addEventListener('click', (e) => { e.preventDefault(); form.reset(); form.elements.q.value = ''; load(); });
+    $$('[data-view]').forEach((b) => b.addEventListener('click', () => { view = b.dataset.view; try { localStorage.setItem('dj_view', view); } catch {} load(); }));
   }
   form.addEventListener('input', (e) => { clearTimeout(timer); timer = setTimeout(load, e.target.name === 'q' ? 250 : 0); });
-  $('#clr').addEventListener('click', () => { form.reset(); load(); }); form.addEventListener('submit', (e) => e.preventDefault()); await load();
+  $('#clr').addEventListener('click', () => { form.reset(); form.elements.q.value = ''; load(); }); form.addEventListener('submit', (e) => e.preventDefault()); await load();
 }
 
 /* ---------- decision form (new / edit) ---------- */
@@ -134,13 +181,16 @@ export async function decisionForm(main, id) {
   <section class="step" data-step="3"><h2>When will you look back?</h2>
     <label class="f" for="f_review_date">Review date <span class="hint">We suggest six months: long enough for results to show, short enough to remember how you felt.</span><input type="date" name="review_date" id="f_review_date" value="${d.review_date || addMonths(date0, 6)}"></label>
     <div class="row" style="margin-bottom:1rem"><button type="button" class="btn" data-m="1">In 1 month</button><button type="button" class="btn" data-m="3">In 3 months</button><button type="button" class="btn" data-m="6">In 6 months (suggested)</button></div>
-    <div class="opt">${field('Extra notes', 'notes', { rows: 2, value: d.notes, hint: 'Optional.' })}</div></section>
-  <div class="row between stepnav"><button type="button" class="btn" id="back">Back</button><div class="row"><a class="btn ghost" href="#/decisions">Cancel</a><button type="button" class="btn primary" id="next">Next</button><button type="submit" class="btn primary" id="save" hidden>${edit ? 'Save changes' : 'Save decision'}</button></div></div>
+    <div class="opt">${field('Extra notes', 'notes', { rows: 2, value: d.notes, hint: 'Optional.' })}</div><div id="summary" class="opt"></div></section>
+  <div class="row between stepnav"><button type="button" class="btn" id="back">Back</button><div class="row"><a class="btn ghost" href="#/decisions">Cancel</a><button type="button" class="btn primary" id="next">Continue</button><button type="submit" class="btn primary" id="save" hidden>${edit ? 'Save changes' : 'Save decision'}</button></div></div>
   <div class="row end quicksave"><a class="btn ghost" href="#/decisions">Cancel</a><button type="submit" class="btn primary" id="qsave">${edit ? 'Save changes' : 'Save decision'}</button></div></form>`.__raw;
 
   const form = $('#df'); let step = 0, reviewTouched = edit; const secs = $$('.step', form), marks = $$('.steps li', form);
   const show = (n) => { step = n; secs.forEach((s, i) => s.classList.toggle('on', i === n)); marks.forEach((m, i) => { m.className = i === n ? 'on' : i < n ? 'done' : ''; });
-    $('#back').style.visibility = n ? 'visible' : 'hidden'; $('#next').hidden = n === 3; $('#save').hidden = n !== 3; scrollTo({ top: 0 }); };
+    $('#back').style.visibility = n ? 'visible' : 'hidden'; $('#next').hidden = n === 3; $('#save').hidden = n !== 3; if (n === 3) summary(); scrollTo({ top: 0 }); };
+  const summary = () => { const v = (k) => form.elements[k]?.value.trim(); const r = (k) => form.querySelector(`input[name="${k}"]:checked`)?.value;
+    $('#summary').innerHTML = html`<section class="recap" style="margin-top:.5rem"><span class="stamp">Summary before saving</span><dl style="margin:0"><dt>Decision</dt><dd>${v('title') || '-'} <span class="chip" style="font-family:var(--font)">${v('category') || '-'}</span></dd><dt>What you chose</dt><dd>${v('selected_option') || '-'}</dd><dt>You expect</dt><dd>${v('expected_outcome') || '-'}</dd>
+      <dt>Confidence / risk</dt><dd>${r('confidence') ? `${r('confidence')}/5` : 'not rated'} &middot; ${r('risk') ? `${RISK(+r('risk'))} risk` : 'risk not rated'}</dd></dl></section>`.__raw; };
   const REQ = { 0: ['title', 'category', 'decision_date', 'description'], 1: ['selected_option', 'reasons', 'expected_outcome'] };
   const NAMES = { title: 'Title', category: 'Category', decision_date: 'Date', description: 'Description', selected_option: 'Your choice', reasons: 'Reasons', expected_outcome: 'Expected outcome' };
   const check = (n) => { const fields = {}; for (const k of REQ[n] || []) if (!form.elements[k].value.trim()) fields[k] = `${NAMES[k]} is required.`; if (Object.keys(fields).length) { showErrors(form, { message: 'Please fill in the highlighted fields.', fields }); return false; } return true; };
@@ -149,7 +199,7 @@ export async function decisionForm(main, id) {
   $('#quick').addEventListener('change', (e) => form.classList.toggle('quick', e.target.checked));
   form.elements.decision_date.addEventListener('change', (e) => { if (!reviewTouched && e.target.value) form.elements.review_date.value = addMonths(e.target.value, 6); });
   form.elements.review_date.addEventListener('input', () => { reviewTouched = true; });
-  $$('[data-m]', form).forEach((b) => b.addEventListener('click', () => { form.elements.review_date.value = addMonths(form.elements.decision_date.value || localToday(), +b.dataset.m); reviewTouched = true; }));
+  $$('[data-m]', form).forEach((b) => b.addEventListener('click', () => { $$('[data-m]', form).forEach((x) => x.classList.toggle('primary', x === b)); form.elements.review_date.value = addMonths(form.elements.decision_date.value || localToday(), +b.dataset.m); reviewTouched = true; }));
   $('#tpl')?.addEventListener('change', (e) => { const t = TEMPLATES[e.target.value]; if (!t) return; form.elements.category.value = t.category; if (!form.elements.title.value) form.elements.title.value = t.title; });
   form.addEventListener('submit', async (e) => {
     e.preventDefault(); const quick = form.classList.contains('quick'); if (!check(0) || !check(1)) return;
@@ -252,7 +302,7 @@ let charts = [];
 export async function reports(main) {
   const r = await api('GET', '/reports'); charts.forEach((c) => c.destroy()); charts = [];
   const css = getComputedStyle(document.documentElement); const col = (v) => css.getPropertyValue(v).trim();
-  main.innerHTML = html`<div class="pagehead"><div><h1>Reports</h1><p class="muted">A summary of your reviewed decisions and the patterns in them.</p></div></div>
+  main.innerHTML = html`<div class="pagehead"><div><h1>Analytics</h1><p class="muted">A summary of your reviewed decisions and the patterns in them.</p></div></div>
   <div class="grid g4" style="margin-bottom:1rem"><div class="card stat" style="margin:0"><b>${r.total}</b><span>Decisions</span></div><div class="card stat good" style="margin:0"><b>${r.reviewed}</b><span>Reviewed</span></div><div class="card stat" style="margin:0"><b>${r.pending}</b><span>Pending review</span></div>
     <div class="card stat" style="margin:0"><b>${r.reviewed ? Math.round((r.outcomes.matched / r.reviewed) * 100) + '%' : '-'}</b><span>Matched expectations</span></div></div>
   <div class="card"><h2>What your data suggests</h2>${r.insights.length ? r.insights.map((i) => html`<div class="insight"><p><b>${i.text}</b></p><p class="small muted">${i.hint}</p></div>`) : html`<p class="muted">Insights appear after you have reviewed a few decisions (at least three in a group). Keep going.</p>`}

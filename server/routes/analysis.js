@@ -34,6 +34,12 @@ module.exports = function analysisRoutes(db, getToday) {
       outcomes, attention,
       recent: [...all].sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id).slice(0, 5).map(brief),
       has_sample: all.some((d) => d.is_sample),
+      avg_confidence: (() => { const c = all.filter((d) => d.confidence); return c.length ? Math.round((c.reduce((a, d) => a + d.confidence, 0) / c.length) * 10) / 10 : null; })(),
+      upcoming: all.filter((d) => d.status === 'Not Yet Due').sort((a, b) => a.review_date.localeCompare(b.review_date)).slice(0, 5)
+        .map((d) => ({ ...brief(d), days_left: daysBetween(t, d.review_date) })),
+      activity: (() => { const out = []; const [y, m] = t.split('-').map(Number);
+        for (let i = 11; i >= 0; i--) { const dt = new Date(y, m - 1 - i, 1); const k = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`; out.push({ month: k, count: all.filter((d) => d.decision_date.startsWith(k)).length }); }
+        return out; })(),
     });
   });
 
