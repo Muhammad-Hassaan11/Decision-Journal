@@ -8,6 +8,6 @@
     { "source": "/(js|css)/(.*)", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }
   ],
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://4b1e9b1b7f0749.app.lhr.life/api/:path*" }
+    { "source": "/api/:path*", "destination": "https://4f98b38bc87bb8.app.lhr.life/api/:path*" }
   ]
 }
