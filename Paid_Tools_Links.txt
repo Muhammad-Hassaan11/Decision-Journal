@@ -1,0 +1,23 @@
+PAID / PREMIUM TOOLS AND SERVICES USED
+======================================
+No paid or premium tool, API, platform or service was used in this project.
+Everything below is free (open-source or free tier). The project needs no API keys, no cloud database and no subscription.
+
+(If any team member used a paid plan of any tool, for example an AI assistant or design tool, while building this project,
+add it here with: tool name | official link | where it was used.)
+
+FREE TOOLS AND SERVICES USED (for reference)
+--------------------------------------------
+Node.js (runtime)            https://nodejs.org
+Express (web framework)      https://expressjs.com
+SQLite (local database)      https://www.sqlite.org
+node:sqlite (built into Node) https://nodejs.org/api/sqlite.html
+bcryptjs (password hashing)  https://github.com/dcodeIO/bcrypt.js
+Helmet (security headers)    https://helmetjs.github.io
+express-rate-limit           https://github.com/express-rate-limit/express-rate-limit
+Zod (input validation)       https://zod.dev
+Chart.js (charts)            https://www.chartjs.org
+jsdom (UI testing)           https://github.com/jsdom/jsdom
+Git and GitHub               https://github.com
+Visual Studio Code           https://code.visualstudio.com
+Cloudflare Tunnel (optional) https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/
