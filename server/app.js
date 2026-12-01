@@ -1,6 +1,7 @@
 // Express application: security middleware, routes, error handling.
 const express = require('express');
 const helmet = require('helmet');
+const compression = require('compression');
 const rateLimit = require('express-rate-limit');
 const path = require('path');
 const { AppError } = require('./util');
@@ -12,6 +13,8 @@ function createApp({ db, demo = false, quiet = false, limits = {} }) {
   app.disable('x-powered-by');
   app.use(helmet({ contentSecurityPolicy: { directives: { 'default-src': ["'self'"], 'script-src': ["'self'"], 'style-src': ["'self'", "'unsafe-inline'"],
     'img-src': ["'self'", 'data:'], 'object-src': ["'none'"], 'frame-ancestors': ["'none'"], 'upgrade-insecure-requests': null } } }));
+  // gzip JSON/HTML/JS/CSS. Never the live notification stream: SSE events must reach the browser immediately.
+  app.use(compression({ filter: (req, res) => !String(res.getHeader('Content-Type') || '').includes('text/event-stream') && compression.filter(req, res) }));
   app.use(express.json({ limit: '100kb' }));
 
   if (!quiet) app.use((req, res, next) => {                 // minimal log: never logs request bodies (privacy)
@@ -42,8 +45,8 @@ function createApp({ db, demo = false, quiet = false, limits = {} }) {
   app.use('/api', auth.requireAuth, notes.afterChange, require('./routes/extras')(db, getToday, demo));
   app.use('/api', (req, res, next) => next(new AppError(404, 'That address does not exist.')));
 
-  app.use('/vendor/chart.js', express.static(path.join(__dirname, '..', 'node_modules', 'chart.js', 'dist', 'chart.umd.js'), { maxAge: '7d' }));
-  app.use(express.static(path.join(__dirname, '..', 'public'), { setHeaders: (res, p) => { if (/\.(html|js|css)$/.test(p)) res.setHeader('Cache-Control', 'no-cache'); } }));
+  app.use('/vendor/chart.js', express.static(path.join(__dirname, '..', 'node_modules', 'chart.js', 'dist', 'chart.umd.js'), { maxAge: '30d' }));
+  app.use(express.static(path.join(__dirname, '..', 'public'), { setHeaders: (res, p) => { if (/\.(html|js|css)$/.test(p)) res.setHeader('Cache-Control', 'no-cache'); else if (/[\\/]vendor[\\/]/.test(p)) res.setHeader('Cache-Control', 'public, max-age=2592000'); } }));
   app.get(/^\/(?!api).*/, (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')));
 
   // Central error handler: friendly message to the user, details only in the server log.

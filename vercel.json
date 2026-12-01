@@ -3,7 +3,11 @@
   "installCommand": "",
   "buildCommand": "",
   "outputDirectory": "public",
+  "headers": [
+    { "source": "/vendor/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=2592000" }] },
+    { "source": "/(js|css)/(.*)", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }
+  ],
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://f9e561c7e6e529.app.lhr.life/api/:path*" }
+    { "source": "/api/:path*", "destination": "https://4b1e9b1b7f0749.app.lhr.life/api/:path*" }
   ]
 }

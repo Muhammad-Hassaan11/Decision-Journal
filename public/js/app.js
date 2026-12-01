@@ -40,7 +40,7 @@ function shell(m) {
   $('#gsearch').addEventListener('submit', (e) => { e.preventDefault(); const q = e.target.elements.q.value.trim(); e.target.reset();
     if (mode === 'admin') { V.state.pendingUserSearch = q; if (location.hash === '#/admin/users') route(); else location.hash = '#/admin/users'; return; }
     V.state.pendingSearch = q; if (location.hash === '#/decisions') route(); else location.hash = '#/decisions'; });
-  updateMe(); if (!adm) { refreshNotes(); connectLive(); }
+  updateMe(); if (!adm) connectLive();   // route() refreshes the reminder count right after building the shell
 }
 function adminNav() { const el = $('#adminnav'); if (!el) return; el.innerHTML = V.state.user?.role === 'admin' && mode !== 'admin' ? html`<div class="eyebrow navlabel" style="margin:0 0 .5rem">Administration</div><nav class="nav" aria-label="Admin"><a href="#/admin" data-nav="#/admin">${icon('shield')}<span>Admin portal</span></a></nav>`.__raw : ''; }
 const closeMenus = () => $$('.menu.open').forEach((m) => { m.classList.remove('open'); m.previousElementSibling?.setAttribute('aria-expanded', 'false'); });
@@ -101,6 +101,7 @@ function crumbs(path) {
 }
 
 window.addEventListener('profile', updateMe);
+window.addEventListener('attention', (e) => { if (!live) { notes = e.detail || []; notesAt = Date.now(); paintNotes(); } });
 window.addEventListener('data-changed', () => { notesAt = 0; refreshNotes(true); });
 window.addEventListener('authed', () => { location.hash = V.state.user?.role === 'admin' ? '#/admin' : '#/'; route(); });
 window.addEventListener('session-ended', () => { if (V.state.user) { disconnectLive(); V.state.user = null; toast('Your session has ended. Please log in again.', 'err'); location.hash = '#/login'; route(); } });
@@ -116,7 +117,7 @@ async function route() {
   if (path === '/login' || path === '/register') { location.hash = '#/'; return; }
   const want = path.startsWith('/admin') && V.state.user.role === 'admin' ? 'admin' : 'user';
   if (!$('#main') || mode !== want) shell(want);
-  closeMenus(); document.body.classList.remove('navopen'); crumbs(path); if (mode === 'user') refreshNotes();
+  closeMenus(); document.body.classList.remove('navopen'); crumbs(path); if (mode === 'user' && path !== '/') refreshNotes();   // the Overview page fetches /dashboard itself and shares it (see 'attention' event)
   const main = $('#main'); $$('[data-nav]').forEach((a) => { const h = a.dataset.nav.slice(1);
     const on = h === '/admin' ? path === '/admin' : h === '/' ? path === '/' : h === '/decisions' ? path === '/decisions' || /^\/decisions\/\d+(\/edit)?$/.test(path) : h === '/reviews' ? path === '/reviews' || /review/.test(path) : path.startsWith(h);
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
@@ -129,7 +130,8 @@ async function route() {
 }
 window.addEventListener('hashchange', route);
 (async () => {
-  try { V.state.config = await api('GET', '/config'); } catch {}
-  try { V.state.user = (await api('GET', '/auth/me')).user; } catch {}
+  // Both boot requests in parallel (each one is a slow tunnel round-trip in production).
+  const [config, me] = await Promise.all([api('GET', '/config').catch(() => null), api('GET', '/auth/me').catch(() => null)]);
+  if (config) V.state.config = config; if (me) V.state.user = me.user;
   route();
 })();

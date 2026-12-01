@@ -4,6 +4,15 @@ import { html, raw, $, $$, api, ApiError, toast, confirmDialog, fdate, addMonths
 export const state = { user: null, config: {}, prompts: null };
 const go = (h) => { location.hash = h; };
 const getPrompts = async () => (state.prompts ||= await api('GET', '/prompts'));
+// Chart.js (~200KB) is only needed on chart pages: load it on demand, once, in parallel with the page's data.
+let chartP = null;
+const loadChart = () => (chartP ||= new Promise((res) => {
+  if (typeof Chart !== 'undefined') return res(true);
+  const el = document.createElement('script'); el.src = '/vendor/chart.js';
+  el.onload = () => res(true); el.onerror = () => { chartP = null; res(false); }; document.head.appendChild(el);
+}));
+// Draw now if Chart.js is ready, otherwise once it arrives (only if this page's canvases are still on screen).
+const withChart = (main, draw) => { const c = main.querySelector('canvas'); if (!c) return; if (typeof Chart !== 'undefined') return draw(); loadChart().then((ok) => { if (ok && c.isConnected) draw(); }); };
 
 /* ---------- form helpers ---------- */
 function showErrors(form, err) {
@@ -57,7 +66,7 @@ export function authView(root, mode) {
 
 /* ---------- dashboard ---------- */
 export async function dashboard(main) {
-  const d = await api('GET', '/dashboard'); const hr = new Date().getHours();
+  const d = await api('GET', '/dashboard'); window.dispatchEvent(new CustomEvent('attention', { detail: d.attention || [] })); const hr = new Date().getHours();
   const greet = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening'; const rev = d.outcomes.matched + d.outcomes.partial + d.outcomes.not_matched;
   const overdue = d.attention.filter((x) => x.status === 'Overdue').length;
   main.innerHTML = html`<div class="welcome"><div><div class="eyebrow" style="margin-bottom:.4rem">${new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</div><h1>${greet}, ${state.user.name.split(' ')[0]}. Let&rsquo;s reflect on your decisions.</h1><p>Track your thinking, evaluate your predictions, and learn from your experiences.</p></div><a class="btn primary" href="#/decisions/new">${icon('plus')}New Decision</a></div>
@@ -98,7 +107,12 @@ const kpi = (label, value, ic, cls, sub) => html`<div class="card stat ${cls}" s
 
 /* ---------- reviews ---------- */
 export async function reviews(main) {
-  const [due, over, notyet, done] = await Promise.all(['Due', 'Overdue', 'Not Yet Due', 'Completed'].map((s) => api('GET', '/decisions?sort=review&status=' + encodeURIComponent(s))));
+  const ST = ['Due', 'Overdue', 'Not Yet Due', 'Completed'];
+  // One request instead of four; split by status client-side (same order: sorted by review date). Fall back if the list is truncated.
+  const all = await api('GET', '/decisions?sort=review&limit=500');
+  const [due, over, notyet, done] = all.decisions.length >= all.total
+    ? ST.map((st) => { const decisions = all.decisions.filter((x) => x.status === st); return { total: decisions.length, decisions: decisions.slice(0, 100) }; })
+    : await Promise.all(ST.map((st) => api('GET', '/decisions?sort=review&status=' + encodeURIComponent(st))));
   const waiting = [...over.decisions, ...due.decisions];
   const rowItem = (x, extra) => html`<li class="item"><div><a class="title" href="#/decisions/${x.id}">${x.title}</a><div class="meta">${statusBadge(x.status)}<span class="chip">${x.category}</span><span class="muted small">${dueText(x)} &middot; ${fdate(x.review_date)}</span></div></div>${extra}</li>`;
   main.innerHTML = html`<div class="pagehead"><div><h1>Reviews</h1><p class="muted">Revisit past decisions and compare what you expected with what actually happened.</p></div><a class="btn" href="#/analysis">${icon('file')}Six-month analysis</a></div>
@@ -155,8 +169,7 @@ const TEMPLATES = {
   other: { category: 'Other', title: '' },
 };
 export async function decisionForm(main, id) {
-  const P = await getPrompts(); const edit = !!id; let d = {};
-  if (edit) d = (await api('GET', '/decisions/' + id)).decision;
+  const edit = !!id; const [P, got] = await Promise.all([getPrompts(), edit ? api('GET', '/decisions/' + id) : null]); const d = got ? got.decision : {};
   const rf = (k) => d.reflections?.find((x) => x.prompt_key === k)?.answer || '';
   const dprompts = P.prompts.filter((p) => p.stage === 'decision'); const date0 = d.decision_date || localToday();
   const pct0 = edit ? confPct(d) : null; const risk0 = d.risk ? (d.risk <= 2 ? 1 : d.risk === 3 ? 3 : 5) : null;
@@ -232,7 +245,7 @@ export async function decisionForm(main, id) {
 
 /* ---------- decision detail ---------- */
 export async function decisionDetail(main, id) {
-  const { decision: d } = await api('GET', '/decisions/' + id); const P = await getPrompts(); const pt = (k) => P.prompts.find((p) => p.key === k)?.title || k;
+  const [{ decision: d }, P] = await Promise.all([api('GET', '/decisions/' + id), getPrompts()]); const pt = (k) => P.prompts.find((p) => p.key === k)?.title || k;
   const row = (label, val) => (val ? html`<dt>${label}</dt><dd>${nl(val)}</dd>` : '');
   main.innerHTML = html`<p><a href="#/decisions">&larr; All decisions</a></p>
   <div class="pagehead"><div><h1>${d.title}</h1><div class="row"><span class="chip">${d.category}</span>${statusBadge(d.status)}${matchBadge(d.latest_match)}<span class="muted small">${dueText(d)}</span></div></div>
@@ -259,8 +272,9 @@ export async function decisionDetail(main, id) {
 
 /* ---------- review form (new with blind step, or edit) ---------- */
 export async function reviewForm(main, id, editReviewId) {
-  const P = await getPrompts(); const rprompts = P.prompts.filter((p) => p.stage === 'review'); let v = {}, d;
+  const pP = getPrompts(); pP.catch(() => {}); let v = {}, d;
   if (editReviewId) { v = (await api('GET', '/reviews/' + editReviewId)).review; d = (await api('GET', '/decisions/' + v.decision_id)).decision; id = d.id; } else d = (await api('GET', '/decisions/' + id)).decision;
+  const P = await pP; const rprompts = P.prompts.filter((p) => p.stage === 'review');
   const rf = (k) => v.reflections?.find((x) => x.prompt_key === k)?.answer || '';
   const radio = (name, val, opts) => html`<div class="scale" role="radiogroup">${opts.map(([k, l]) => html`<label class="pill"><input type="radio" name="${name}" value="${k}" ${val === k ? raw('checked') : ''}><span style="width:auto;padding:0 .9rem">${l}</span></label>`)}</div>`;
   function blind() {
@@ -317,7 +331,7 @@ export async function sixMonth(main) {
 /* ---------- reports ---------- */
 let charts = [];
 export async function reports(main) {
-  const r = await api('GET', '/reports'); charts.forEach((c) => c.destroy()); charts = [];
+  loadChart(); const r = await api('GET', '/reports'); charts.forEach((c) => c.destroy()); charts = [];
   const css = getComputedStyle(document.documentElement); const col = (v) => css.getPropertyValue(v).trim();
   const rd = r.risk_distribution || { low: 0, medium: 0, high: 0 }; const bp = r.bias_patterns || []; const cal = (r.calibration_pct || []).filter((c) => c.n);
   const chart = (id, title, sub, cls = '') => html`<section class="card ${cls}"><h2>${title}</h2>${sub ? html`<p class="small muted">${sub}</p>` : ''}<div class="chartbox"><canvas id="${id}" role="img" aria-label="${title}"></canvas></div></section>`;
@@ -339,7 +353,7 @@ export async function reports(main) {
   ${r.reviewed ? html`<div class="grid g2"><div class="card"><h2>Process vs. outcome</h2><p class="small muted">Decision quality is not the same as confidence or luck. You rate your process in each review.</p><div class="quad">
     <div><b>${r.quadrants.skill}</b>Strong process, good result</div><div><b>${r.quadrants.unlucky}</b>Strong process, disappointing result</div><div><b>${r.quadrants.lucky}</b>Weaker process, good result</div><div><b>${r.quadrants.learn}</b>Weaker process, disappointing result</div></div></div>
   <div class="card"><h2>Mood when deciding</h2>${r.moods.length ? html`<div class="tablewrap"><table><thead><tr><th>Mood</th><th>Reviewed</th><th>Matched</th></tr></thead><tbody>${r.moods.map((m) => html`<tr><td>${MOODS[m.mood]}</td><td>${m.n}</td><td>${m.match_rate}%</td></tr>`)}</tbody></table></div>` : html`<p class="muted">Add your mood when recording decisions to see this.</p>`}</div></div>` : ''}`.__raw;
-  if (typeof Chart === 'undefined') return;
+  withChart(main, () => {
   Chart.defaults.color = col('--muted'); Chart.defaults.font.family = css.getPropertyValue('--font'); Chart.defaults.borderColor = col('--line');
   const C = { matched: col('--ok'), partial: col('--warn-solid'), not_matched: col('--info') };
   const PAL = [col('--primary'), col('--warn-solid'), col('--info'), col('--insight'), col('--danger'), col('--ok'), col('--notdue')];
@@ -353,6 +367,7 @@ export async function reports(main) {
   mk('cRisk', { type: 'bar', data: { labels: ['Low', 'Medium', 'High'], datasets: [{ label: 'Decisions', data: [rd.low, rd.medium, rd.high], backgroundColor: [col('--ok'), col('--warn-solid'), col('--danger')], borderRadius: 6, maxBarThickness: 56 }] }, options: { scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }, plugins: { legend: { display: false } } } });
   mk('cBias', { type: 'bar', data: { labels: bp.map((b) => b.title), datasets: [{ label: 'Times noticed', data: bp.map((b) => b.count), backgroundColor: col('--insight'), borderRadius: 5, maxBarThickness: 22 }] }, options: { indexAxis: 'y', scales: { x: { beginAtZero: true, ticks: { precision: 0 } } }, plugins: { legend: { display: false } } } });
   mk('cExp', { type: 'bar', data: { labels: r.by_category.map((c) => c.category), datasets: [['matched', 'Matched'], ['partial', 'Partly matched'], ['not_matched', 'Did not match']].map(([k, l]) => ({ label: l, data: r.by_category.map((c) => c[k]), backgroundColor: C[k] })) }, options: { scales: { x: { stacked: true }, y: { stacked: true, ticks: { precision: 0 } } }, plugins: { legend: { position: 'bottom' } } } });
+  });
 }
 
 /* ---------- admin portal (own workspace: overview / users / activity) ---------- */
@@ -363,11 +378,11 @@ export async function admin(main, section = 'overview') {
   if (state.user?.role !== 'admin') { main.innerHTML = html`<div class="card empty"><div class="ico">${icon('shield')}</div><h3>Admins only</h3><p>Your account does not have access to the admin portal.</p><a class="btn" href="#/">Go to my journal</a></div>`.__raw; return; }
   adminCharts.forEach((c) => c.destroy()); adminCharts = [];
   if (section === 'users') return adminUsers(main);
-  const s = await api('GET', '/admin/stats');
+  loadChart(); const [s, ov] = await Promise.all([api('GET', '/admin/stats'), section === 'overview' ? api('GET', '/admin/users') : null]);
   const M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const css = getComputedStyle(document.documentElement); const col = (v) => css.getPropertyValue(v).trim();
-  const chartsOk = typeof Chart !== 'undefined'; if (chartsOk) { Chart.defaults.color = col('--muted'); Chart.defaults.font.family = css.getPropertyValue('--font'); }
-  const growth = (id) => chartsOk && adminCharts.push(new Chart($('#' + id), { type: 'bar', data: { labels: s.months.map((m) => M[+m.slice(5) - 1]), datasets: [{ label: 'New users', data: s.signups, backgroundColor: col('--primary'), borderRadius: 4, maxBarThickness: 18 }, { label: 'Decisions', data: s.decisions_per_month, backgroundColor: col('--warn-solid'), borderRadius: 4, maxBarThickness: 18 }] },
+  const chartsOk = () => typeof Chart !== 'undefined' && (Chart.defaults.color = col('--muted'), Chart.defaults.font.family = css.getPropertyValue('--font'), true);
+  const growth = (id) => chartsOk() && adminCharts.push(new Chart($('#' + id), { type: 'bar', data: { labels: s.months.map((m) => M[+m.slice(5) - 1]), datasets: [{ label: 'New users', data: s.signups, backgroundColor: col('--primary'), borderRadius: 4, maxBarThickness: 18 }, { label: 'Decisions', data: s.decisions_per_month, backgroundColor: col('--warn-solid'), borderRadius: 4, maxBarThickness: 18 }] },
     options: { maintainAspectRatio: false, responsive: true, plugins: { legend: { position: 'bottom' } }, scales: { x: { grid: { display: false } }, y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: col('--line') } } } } }));
 
   if (section === 'activity') {
@@ -376,18 +391,18 @@ export async function admin(main, section = 'overview') {
       ${kpi('Review rate', s.decisions ? Math.round((s.reviews / s.decisions) * 100) + '%' : '-', 'check', '', 'Reviews per decision')}${kpi('Disabled accounts', s.disabled, 'alert', s.disabled ? 'warn' : '', `${s.admins} admin${s.admins === 1 ? '' : 's'}`)}</div>
     <div class="chartgrid"><section class="card"><h2>Growth</h2><p class="small muted">New users and decisions per month, last 12 months.</p><div class="chartbox"><canvas id="aGrowth" role="img" aria-label="Growth chart"></canvas></div></section>
       <section class="card"><h2>Decisions by category</h2><p class="small muted">Across all users. Sample data not counted.</p>${s.categories.length ? html`<div class="chartbox"><canvas id="aCat" role="img" aria-label="Decisions by category"></canvas></div>` : html`<div class="empty"><p class="small">No decisions yet.</p></div>`}</section></div>`.__raw;
-    growth('aGrowth');
-    if (chartsOk && $('#aCat')) adminCharts.push(new Chart($('#aCat'), { type: 'doughnut', data: { labels: s.categories.map((c) => c.category), datasets: [{ data: s.categories.map((c) => c.n), backgroundColor: [col('--primary'), col('--warn-solid'), col('--info'), col('--insight'), col('--danger'), col('--ok')], borderWidth: 0 }] }, options: { maintainAspectRatio: false, responsive: true, cutout: '62%', plugins: { legend: { position: 'right' } } } }));
+    withChart(main, () => { growth('aGrowth');
+    if (chartsOk() && $('#aCat')) adminCharts.push(new Chart($('#aCat'), { type: 'doughnut', data: { labels: s.categories.map((c) => c.category), datasets: [{ data: s.categories.map((c) => c.n), backgroundColor: [col('--primary'), col('--warn-solid'), col('--info'), col('--insight'), col('--danger'), col('--ok')], borderWidth: 0 }] }, options: { maintainAspectRatio: false, responsive: true, cutout: '62%', plugins: { legend: { position: 'right' } } } })); });
     return;
   }
-  const { users } = await api('GET', '/admin/users');
+  const { users } = ov;
   main.innerHTML = html`<div class="welcome"><div><div class="eyebrow" style="margin-bottom:.4rem">Admin portal</div><h1>Good ${new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 18 ? 'afternoon' : 'evening'}, ${state.user.name.split(' ')[0]}.</h1><p>An overview of accounts and usage across Decision Journal.</p></div><a class="btn primary" href="#/admin/users">${icon('users')}Manage users</a></div>
   <p class="note small privacy">${icon('shield')}<span>Privacy by design: you can see account details and counts, but never the text of anyone's decisions or reviews.</span></p>
   <div class="grid g4" style="margin-bottom:1rem">${kpi('Users', s.users, 'users', 'prim', `${s.new_users_30d} joined in the last 30 days`)}${kpi('Active users', s.active_30d, 'clock', 'good', 'Seen in the last 30 days')}
     ${kpi('Decisions', s.decisions, 'layers', '', 'Sample data not counted')}${kpi('Reviews', s.reviews, 'check', '', s.decisions ? `${Math.round((s.reviews / s.decisions) * 100)} per 100 decisions` : '')}</div>
   <div class="bento"><section class="card span-7"><div class="cardhead"><div><h2>Growth</h2><p class="muted small" style="margin:0">Last 12 months</p></div><a href="#/admin/activity">Activity</a></div><div class="chartbox sm"><canvas id="aGrowth" role="img" aria-label="Growth chart"></canvas></div></section>
     <section class="card span-5"><div class="cardhead"><h2>Newest accounts</h2><a href="#/admin/users">All users</a></div><ul class="list">${users.slice(0, 5).map((u) => html`<li class="item" style="padding:.6rem 0"><div class="row" style="flex-wrap:nowrap;gap:.6rem;min-width:0"><span class="avatar" style="width:30px;height:30px;font-size:.74rem">${ini(u.name)}</span><div style="min-width:0"><b style="font-weight:600;display:block">${u.name}</b><span class="muted small">${u.email}</span></div></div><div class="row" style="gap:.3rem">${u.role === 'admin' ? html`<span class="role admin">Admin</span>` : ''}${u.disabled ? html`<span class="role off">Disabled</span>` : ''}<span class="muted small">${ago(u.created_at)}</span></div></li>`)}</ul></section></div>`.__raw;
-  growth('aGrowth');
+  withChart(main, () => growth('aGrowth'));
 }
 
 async function adminUsers(main) {
