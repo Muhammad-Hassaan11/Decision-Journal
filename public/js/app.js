@@ -34,7 +34,7 @@ function shell() {
   $('#gsearch').addEventListener('submit', (e) => { e.preventDefault(); const q = e.target.elements.q.value.trim(); V.state.pendingSearch = q; e.target.reset(); if (location.hash === '#/decisions') route(); else location.hash = '#/decisions'; });
   updateMe(); refreshNotes();
 }
-function adminNav() { const el = $('#adminnav'); if (!el) return; el.innerHTML = V.state.user?.role === 'admin' ? html`<div class="eyebrow navlabel" style="margin:0 0 .5rem">Administration</div><nav class="nav" aria-label="Admin"><a href="#/admin" data-nav="#/admin">${icon('shield')}<span>Admin portal</span></a></nav>`.__raw : ''; }
+function adminNav() { const el = $('#adminnav'); if (!el) return; el.innerHTML = V.state.user?.role === 'admin' ? html`<div class="eyebrow navlabel" style="margin:0 0 .5rem">Administration</div><nav class="nav" aria-label="Admin"><a href="#/admin" data-nav="#/admin">${icon('shield')}<span>Admin</span></a></nav>`.__raw : ''; }
 const closeMenus = () => $$('.menu.open').forEach((m) => { m.classList.remove('open'); m.previousElementSibling?.setAttribute('aria-expanded', 'false'); });
 let notes = [], notesAt = 0;
 async function refreshNotes(force) {
