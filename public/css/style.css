@@ -331,3 +331,23 @@ tr.item { display: table-row; padding: 0; border: 0; } .dcard.item { border-top:
   .chartgrid .chartbox { height: 230px; }
 }
 @media (max-width: 420px) { .nav a { font-size: .6rem; padding: .35rem .15rem; } .nav a svg.i { width: 17px; height: 17px; } }
+
+.livedot { display: inline-flex; align-items: center; gap: .3rem; font-size: .7rem; font-weight: 600; color: var(--muted); }
+.livedot::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+.livedot.on { color: var(--ok); } .livedot.on::before { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); animation: pulse 2s ease-in-out infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 5px transparent; } }
+
+/* admin workspace: distinct dark sidebar */
+.is-admin .side { background: #1E2B25; border-right-color: #1E2B25; color: #C9D8CF; }
+.is-admin .brand { color: #fff; } .is-admin .brand .logo { background: #8DB5A4; } .is-admin .brand .logo svg { stroke: #1E2B25; }
+.admtag { margin-left: .2rem; font-size: .62rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; padding: .1rem .4rem; border-radius: 5px; background: rgba(141,181,164,.22); color: #B7D3C6; }
+.is-admin .eyebrow { color: #7F9A8C; }
+.is-admin .nav a { color: #B3C4BB; } .is-admin .nav a:hover { background: rgba(255,255,255,.06); color: #fff; }
+.is-admin .nav a[aria-current="page"] { background: rgba(141,181,164,.18); color: #fff; } .is-admin .nav a[aria-current="page"]::before { background: #8DB5A4; } .is-admin .nav a[aria-current="page"] svg { color: #8DB5A4; }
+.is-admin .nav a.backlink { margin-top: .9rem; border-top: 1px solid rgba(255,255,255,.08); border-radius: 0 0 8px 8px; padding-top: .8rem; }
+.is-admin .profile { border-color: rgba(255,255,255,.1); } .is-admin .profile .who b { color: #fff; } .is-admin .profile .who span { color: #93A79C; }
+.is-admin .avatar { background: rgba(141,181,164,.22); color: #B7D3C6; }
+.is-admin .topnav .avatar, .is-admin main .avatar { background: var(--primary-soft); color: var(--primary); }
+@media (max-width: 860px) { .is-admin .side { border-top-color: #1E2B25; } .is-admin .nav a.backlink { margin-top: 0; border-top: 0; padding-top: .35rem; border-radius: var(--radius-sm); } }
+.brand { white-space: nowrap; } .is-admin .brand { font-size: .92rem; gap: .5rem; }
+@media (max-width: 860px) { main .search { display: block; width: 100%; } }

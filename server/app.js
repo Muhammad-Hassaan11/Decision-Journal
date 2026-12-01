@@ -33,11 +33,13 @@ function createApp({ db, demo = false, quiet = false, limits = {} }) {
   app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
   app.get('/api/config', (req, res) => res.json({ demo, today: getToday() }));
   app.use('/api/auth', auth.router);
-  app.use('/api/decisions', auth.requireAuth, require('./routes/decisions')(db, getToday));
-  app.use('/api/reviews', auth.requireAuth, require('./routes/reviews')(db, getToday));
+  const notes = require('./notifications')(db, getToday);
+  app.get('/api/notifications/stream', auth.requireAuth, notes.stream);
+  app.use('/api/decisions', auth.requireAuth, notes.afterChange, require('./routes/decisions')(db, getToday));
+  app.use('/api/reviews', auth.requireAuth, notes.afterChange, require('./routes/reviews')(db, getToday));
   app.use('/api/admin', auth.requireAuth, require('./routes/admin')(db));
   app.use('/api', auth.requireAuth, require('./routes/analysis')(db, getToday));
-  app.use('/api', auth.requireAuth, require('./routes/extras')(db, getToday, demo));
+  app.use('/api', auth.requireAuth, notes.afterChange, require('./routes/extras')(db, getToday, demo));
   app.use('/api', (req, res, next) => next(new AppError(404, 'That address does not exist.')));
 
   app.use('/vendor/chart.js', express.static(path.join(__dirname, '..', 'node_modules', 'chart.js', 'dist', 'chart.umd.js'), { maxAge: '7d' }));

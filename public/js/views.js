@@ -355,36 +355,63 @@ export async function reports(main) {
   mk('cExp', { type: 'bar', data: { labels: r.by_category.map((c) => c.category), datasets: [['matched', 'Matched'], ['partial', 'Partly matched'], ['not_matched', 'Did not match']].map(([k, l]) => ({ label: l, data: r.by_category.map((c) => c[k]), backgroundColor: C[k] })) }, options: { scales: { x: { stacked: true }, y: { stacked: true, ticks: { precision: 0 } } }, plugins: { legend: { position: 'bottom' } } } });
 }
 
-/* ---------- admin portal ---------- */
+/* ---------- admin portal (own workspace: overview / users / activity) ---------- */
 let adminCharts = [];
-export async function admin(main) {
-  if (state.user?.role !== 'admin') { main.innerHTML = html`<div class="card empty"><div class="ico">${icon('shield')}</div><h3>Admins only</h3><p>Your account does not have access to the admin portal.</p><a class="btn" href="#/">Go to overview</a></div>`.__raw; return; }
-  const s = await api('GET', '/admin/stats'); adminCharts.forEach((c) => c.destroy()); adminCharts = [];
+const ago = (t) => { if (!t) return 'Never'; const d = Math.floor((Date.now() - new Date(t.replace(' ', 'T') + 'Z')) / 86400000); return d <= 0 ? 'Today' : d === 1 ? 'Yesterday' : d < 30 ? `${d} days ago` : fdate(t.slice(0, 10)); };
+const ini = (n) => n.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('');
+export async function admin(main, section = 'overview') {
+  if (state.user?.role !== 'admin') { main.innerHTML = html`<div class="card empty"><div class="ico">${icon('shield')}</div><h3>Admins only</h3><p>Your account does not have access to the admin portal.</p><a class="btn" href="#/">Go to my journal</a></div>`.__raw; return; }
+  adminCharts.forEach((c) => c.destroy()); adminCharts = [];
+  if (section === 'users') return adminUsers(main);
+  const s = await api('GET', '/admin/stats');
   const M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  main.innerHTML = html`<div class="pagehead"><div><h1>Admin portal</h1><p class="muted">Accounts and overall usage across the whole app.</p></div></div>
+  const css = getComputedStyle(document.documentElement); const col = (v) => css.getPropertyValue(v).trim();
+  const chartsOk = typeof Chart !== 'undefined'; if (chartsOk) { Chart.defaults.color = col('--muted'); Chart.defaults.font.family = css.getPropertyValue('--font'); }
+  const growth = (id) => chartsOk && adminCharts.push(new Chart($('#' + id), { type: 'bar', data: { labels: s.months.map((m) => M[+m.slice(5) - 1]), datasets: [{ label: 'New users', data: s.signups, backgroundColor: col('--primary'), borderRadius: 4, maxBarThickness: 18 }, { label: 'Decisions', data: s.decisions_per_month, backgroundColor: col('--warn-solid'), borderRadius: 4, maxBarThickness: 18 }] },
+    options: { maintainAspectRatio: false, responsive: true, plugins: { legend: { position: 'bottom' } }, scales: { x: { grid: { display: false } }, y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: col('--line') } } } } }));
+
+  if (section === 'activity') {
+    main.innerHTML = html`<div class="pagehead"><div><div class="eyebrow">Admin</div><h1>Activity</h1><p class="muted">How the app is being used over time.</p></div></div>
+    <div class="grid g4" style="margin-bottom:1rem">${kpi('New users (30 days)', s.new_users_30d, 'users', 'prim', `${s.users} accounts in total`)}${kpi('Active (30 days)', s.active_30d, 'clock', 'good', s.users ? `${Math.round((s.active_30d / s.users) * 100)}% of accounts` : '')}
+      ${kpi('Review rate', s.decisions ? Math.round((s.reviews / s.decisions) * 100) + '%' : '-', 'check', '', 'Reviews per decision')}${kpi('Disabled accounts', s.disabled, 'alert', s.disabled ? 'warn' : '', `${s.admins} admin${s.admins === 1 ? '' : 's'}`)}</div>
+    <div class="chartgrid"><section class="card"><h2>Growth</h2><p class="small muted">New users and decisions per month, last 12 months.</p><div class="chartbox"><canvas id="aGrowth" role="img" aria-label="Growth chart"></canvas></div></section>
+      <section class="card"><h2>Decisions by category</h2><p class="small muted">Across all users. Sample data not counted.</p>${s.categories.length ? html`<div class="chartbox"><canvas id="aCat" role="img" aria-label="Decisions by category"></canvas></div>` : html`<div class="empty"><p class="small">No decisions yet.</p></div>`}</section></div>`.__raw;
+    growth('aGrowth');
+    if (chartsOk && $('#aCat')) adminCharts.push(new Chart($('#aCat'), { type: 'doughnut', data: { labels: s.categories.map((c) => c.category), datasets: [{ data: s.categories.map((c) => c.n), backgroundColor: [col('--primary'), col('--warn-solid'), col('--info'), col('--insight'), col('--danger'), col('--ok')], borderWidth: 0 }] }, options: { maintainAspectRatio: false, responsive: true, cutout: '62%', plugins: { legend: { position: 'right' } } } }));
+    return;
+  }
+  const { users } = await api('GET', '/admin/users');
+  main.innerHTML = html`<div class="welcome"><div><div class="eyebrow" style="margin-bottom:.4rem">Admin portal</div><h1>Good ${new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 18 ? 'afternoon' : 'evening'}, ${state.user.name.split(' ')[0]}.</h1><p>An overview of accounts and usage across Decision Journal.</p></div><a class="btn primary" href="#/admin/users">${icon('users')}Manage users</a></div>
   <p class="note small privacy">${icon('shield')}<span>Privacy by design: you can see account details and counts, but never the text of anyone's decisions or reviews.</span></p>
   <div class="grid g4" style="margin-bottom:1rem">${kpi('Users', s.users, 'users', 'prim', `${s.new_users_30d} joined in the last 30 days`)}${kpi('Active users', s.active_30d, 'clock', 'good', 'Seen in the last 30 days')}
     ${kpi('Decisions', s.decisions, 'layers', '', 'Sample data not counted')}${kpi('Reviews', s.reviews, 'check', '', s.decisions ? `${Math.round((s.reviews / s.decisions) * 100)} per 100 decisions` : '')}</div>
-  <div class="bento"><section class="card span-8"><div class="cardhead"><div><h2>Growth</h2><p class="muted small" style="margin:0">New users and decisions per month, last 12 months</p></div></div><div class="chartbox sm"><canvas id="aGrowth" role="img" aria-label="New users and decisions per month"></canvas></div></section>
-    <section class="card span-4"><div class="cardhead"><h2>Decisions by category</h2></div>${s.categories.length ? html`<div class="chartbox sm"><canvas id="aCat" role="img" aria-label="Decisions by category"></canvas></div>` : html`<p class="muted small">No decisions yet.</p>`}</section></div>
-  <section class="card" style="padding:0;overflow:hidden"><div class="cardhead" style="padding:1.1rem 1.25rem .4rem;flex-wrap:wrap"><div><h2>Users</h2><p class="muted small" style="margin:0" id="ucount"></p></div>
-    <label class="search" style="width:min(320px,100%)">${icon('search')}<input type="search" id="uq" placeholder="Search name or email" aria-label="Search users"></label></div>
-    <div class="tablewrap"><table class="dt"><thead><tr><th>User</th><th>Role</th><th>Decisions</th><th>Reviews</th><th>Joined</th><th>Last active</th><th style="text-align:right">Actions</th></tr></thead><tbody id="ubody"></tbody></table></div></section>`.__raw;
+  <div class="bento"><section class="card span-7"><div class="cardhead"><div><h2>Growth</h2><p class="muted small" style="margin:0">Last 12 months</p></div><a href="#/admin/activity">Activity</a></div><div class="chartbox sm"><canvas id="aGrowth" role="img" aria-label="Growth chart"></canvas></div></section>
+    <section class="card span-5"><div class="cardhead"><h2>Newest accounts</h2><a href="#/admin/users">All users</a></div><ul class="list">${users.slice(0, 5).map((u) => html`<li class="item" style="padding:.6rem 0"><div class="row" style="flex-wrap:nowrap;gap:.6rem;min-width:0"><span class="avatar" style="width:30px;height:30px;font-size:.74rem">${ini(u.name)}</span><div style="min-width:0"><b style="font-weight:600;display:block">${u.name}</b><span class="muted small">${u.email}</span></div></div><div class="row" style="gap:.3rem">${u.role === 'admin' ? html`<span class="role admin">Admin</span>` : ''}${u.disabled ? html`<span class="role off">Disabled</span>` : ''}<span class="muted small">${ago(u.created_at)}</span></div></li>`)}</ul></section></div>`.__raw;
+  growth('aGrowth');
+}
 
-  const day = (t) => (t ? fdate(t.slice(0, 10)) : 'Never');
+async function adminUsers(main) {
+  let filter = 'all';
+  main.innerHTML = html`<div class="pagehead"><div><div class="eyebrow">Admin</div><h1>Users</h1><p class="muted">Manage accounts: roles, access and removal.</p></div></div>
+  <section class="card" style="padding:0;overflow:hidden"><div class="cardhead" style="padding:1rem 1.25rem .6rem;flex-wrap:wrap">
+    <div class="seg" role="group" aria-label="Filter">${[['all', 'All'], ['admin', 'Admins'], ['active', 'Active'], ['disabled', 'Disabled']].map(([k, l]) => html`<button type="button" data-f="${k}" aria-pressed="${k === 'all'}">${l}</button>`)}</div>
+    <label class="search" style="width:min(320px,100%)">${icon('search')}<input type="search" id="uq" placeholder="Search name or email" aria-label="Search users"></label></div>
+    <p class="muted small" style="padding:0 1.25rem" id="ucount"></p>
+    <div class="tablewrap"><table class="dt"><thead><tr><th>User</th><th>Role</th><th>Decisions</th><th>Reviews</th><th>Joined</th><th>Last active</th><th style="text-align:right">Actions</th></tr></thead><tbody id="ubody"></tbody></table></div></section>`.__raw;
   async function loadUsers() {
-    const { users } = await api('GET', '/admin/users?q=' + encodeURIComponent($('#uq').value));
+    let { users } = await api('GET', '/admin/users?q=' + encodeURIComponent($('#uq').value));
+    users = users.filter((u) => filter === 'all' || (filter === 'admin' ? u.role === 'admin' : filter === 'disabled' ? u.disabled : !u.disabled));
     $('#ucount').textContent = `${users.length} account${users.length === 1 ? '' : 's'}`;
     $('#ubody').innerHTML = (users.length ? html`${users.map((u) => { const me = u.id === state.user.id; return html`<tr data-id="${u.id}" data-name="${u.name}">
-      <td><div class="row" style="flex-wrap:nowrap;gap:.6rem"><span class="avatar" style="width:30px;height:30px;font-size:.74rem">${u.name.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('')}</span><div style="min-width:0"><b style="font-weight:600;display:block">${u.name}${me ? ' (you)' : ''}</b><span class="muted small">${u.email}</span></div></div></td>
+      <td><div class="row" style="flex-wrap:nowrap;gap:.6rem"><span class="avatar" style="width:30px;height:30px;font-size:.74rem">${ini(u.name)}</span><div style="min-width:0"><b style="font-weight:600;display:block">${u.name}${me ? ' (you)' : ''}</b><span class="muted small">${u.email}</span></div></div></td>
       <td><div class="row" style="gap:.3rem"><span class="role ${u.role === 'admin' ? 'admin' : ''}">${u.role === 'admin' ? 'Admin' : 'User'}</span>${u.disabled ? html`<span class="role off">Disabled</span>` : ''}</div></td>
-      <td>${u.decisions}<span class="ml"> decisions</span></td><td>${u.reviews}<span class="ml"> reviews</span></td><td class="muted"><span class="ml">Joined </span>${day(u.created_at)}</td><td class="muted"><span class="ml">Active </span>${day(u.last_seen)}${u.sessions ? html`<div class="small" style="color:var(--ok)">${u.sessions} active session${u.sessions === 1 ? '' : 's'}</div>` : ''}</td>
+      <td>${u.decisions}<span class="ml"> decisions</span></td><td>${u.reviews}<span class="ml"> reviews</span></td><td class="muted"><span class="ml">Joined </span>${fdate(u.created_at.slice(0, 10))}</td><td class="muted"><span class="ml">Active </span>${ago(u.last_seen)}${u.sessions ? html`<div class="small" style="color:var(--ok)">${u.sessions} active session${u.sessions === 1 ? '' : 's'}</div>` : ''}</td>
       <td>${me ? html`<span class="muted small" style="display:block;text-align:right">-</span>` : html`<div class="acts">
         <button class="btn" data-act="role" data-val="${u.role === 'admin' ? 'user' : 'admin'}">${u.role === 'admin' ? 'Remove admin' : 'Make admin'}</button>
         <button class="btn" data-act="disable" data-val="${u.disabled ? '0' : '1'}">${u.disabled ? 'Enable' : 'Disable'}</button>
         <button class="btn" data-act="logout" ${u.sessions ? '' : raw('disabled')}>Sign out</button>
         <button class="btn dangerline" data-act="delete">Delete</button></div>`}</td></tr>`; })}`
-      : html`<tr><td colspan="7"><div class="empty" style="padding:1.5rem">No users match this search.</div></td></tr>`).__raw;
+      : html`<tr><td colspan="7"><div class="empty" style="padding:1.5rem">No users match.</div></td></tr>`).__raw;
   }
   $('#ubody').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-act]'); if (!b) return; const tr = b.closest('tr'); const id = tr.dataset.id, name = tr.dataset.name;
@@ -396,17 +423,10 @@ export async function admin(main) {
       loadUsers();
     } catch (err) { toast(err.message, 'err'); }
   });
-  let t; $('#uq').addEventListener('input', () => { clearTimeout(t); t = setTimeout(loadUsers, 250); });
+  $$('[data-f]').forEach((b) => b.addEventListener('click', () => { filter = b.dataset.f; $$('[data-f]').forEach((x) => x.setAttribute('aria-pressed', x === b)); loadUsers(); }));
+  let t; $('#uq').value = state.pendingUserSearch || ''; state.pendingUserSearch = '';
+  $('#uq').addEventListener('input', () => { clearTimeout(t); t = setTimeout(loadUsers, 250); });
   await loadUsers();
-
-  if (typeof Chart === 'undefined') return;
-  const css = getComputedStyle(document.documentElement); const col = (v) => css.getPropertyValue(v).trim();
-  Chart.defaults.color = col('--muted'); Chart.defaults.font.family = css.getPropertyValue('--font');
-  const grid = { color: col('--line') };
-  adminCharts.push(new Chart($('#aGrowth'), { type: 'bar', data: { labels: s.months.map((m) => M[+m.slice(5) - 1]), datasets: [{ label: 'New users', data: s.signups, backgroundColor: col('--primary'), borderRadius: 4, maxBarThickness: 18 }, { label: 'Decisions', data: s.decisions_per_month, backgroundColor: col('--warn-solid'), borderRadius: 4, maxBarThickness: 18 }] },
-    options: { maintainAspectRatio: false, responsive: true, plugins: { legend: { position: 'bottom' } }, scales: { x: { grid: { display: false } }, y: { beginAtZero: true, ticks: { precision: 0 }, grid } } } }));
-  if ($('#aCat')) adminCharts.push(new Chart($('#aCat'), { type: 'doughnut', data: { labels: s.categories.map((c) => c.category), datasets: [{ data: s.categories.map((c) => c.n), backgroundColor: [col('--primary'), col('--warn-solid'), col('--info'), col('--insight'), col('--danger'), col('--ok')], borderWidth: 0 }] },
-    options: { maintainAspectRatio: false, responsive: true, cutout: '62%', plugins: { legend: { position: 'bottom' } } } }));
 }
 
 /* ---------- account ---------- */

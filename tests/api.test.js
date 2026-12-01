@@ -241,3 +241,16 @@ test('admin portal: only admins, no decision text exposed, can disable / sign ou
   assert.equal((await a.c.raw('DELETE', '/api/admin/users/' + uMe.id)).status, 200);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM decisions WHERE user_id = ?').get(uMe.id).n, 0, 'their data is deleted too');
 });
+test('live notifications: SSE stream sends due reviews and pushes again after a change', async () => {
+  const { c } = await newUser('Live');
+  const ctrl = new AbortController();
+  const res = await fetch(base + '/api/notifications/stream', { headers: { cookie: c.cookie() }, signal: ctrl.signal });
+  assert.equal(res.status, 200); assert.match(res.headers.get('content-type'), /text\/event-stream/);
+  const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = '';
+  const nextEvent = async () => { for (;;) { const i = buf.indexOf('event: reviews'); const j = i >= 0 ? buf.indexOf('\n\n', i) : -1; if (j >= 0) { const ev = buf.slice(i, j); buf = buf.slice(j + 2); return JSON.parse(ev.split('data: ')[1]); } const { value } = await reader.read(); buf += dec.decode(value); } };
+  assert.equal((await nextEvent()).count, 0);
+  await c.post('/api/decisions', goodDecision({ title: 'Overdue one', decision_date: addDays(today(), -200), review_date: addDays(today(), -5) }));
+  const ev = await nextEvent(); assert.equal(ev.count, 1); assert.equal(ev.items[0].status, 'Overdue'); assert.equal(ev.items[0].title, 'Overdue one');
+  ctrl.abort();
+  assert.equal((await client().raw('GET', '/api/notifications/stream')).status, 401);
+});
