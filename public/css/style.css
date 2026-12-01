@@ -304,3 +304,11 @@ tr.item { display: table-row; padding: 0; border: 0; } .dcard.item { border-top:
 .biaschk input { margin-top: .25rem; accent-color: var(--primary); } .biaschk b { display: block; font-size: .85rem; font-weight: 600; } .biaschk small { color: var(--muted); font-size: .76rem; line-height: 1.4; display: block; }
 .chartgrid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); margin-bottom: 1rem; } .chartgrid > .card { margin: 0; }
 @media (max-width: 700px) { .chartgrid { grid-template-columns: 1fr; } .choice { max-width: none; } }
+
+/* admin portal */
+.role { display: inline-block; font-size: .72rem; font-weight: 600; padding: 0 .45rem; border-radius: 6px; line-height: 1.7; background: var(--surface2); color: var(--muted); border: 1px solid var(--line); }
+.role.admin { background: var(--insight-soft); color: var(--insight); border-color: transparent; }
+.role.off { background: var(--danger-soft); color: var(--danger); border-color: transparent; }
+.acts { display: flex; gap: .3rem; flex-wrap: nowrap; justify-content: flex-end; }
+.acts .btn { min-height: 30px; padding: 0 .55rem; font-size: .78rem; }
+.privacy { display: flex; gap: .6rem; align-items: flex-start; }

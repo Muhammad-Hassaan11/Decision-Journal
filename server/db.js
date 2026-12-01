@@ -94,6 +94,9 @@ function openDb(file) {
   addCol('decisions', 'timeframe', "TEXT NOT NULL DEFAULT ''");
   addCol('reviews', 'wrong_assumptions', "TEXT NOT NULL DEFAULT ''");
   addCol('reviews', 'biases', "TEXT NOT NULL DEFAULT ''");
+  addCol('users', 'role', "TEXT NOT NULL DEFAULT 'user'");
+  addCol('users', 'disabled', 'INTEGER NOT NULL DEFAULT 0');
+  addCol('users', 'last_seen', 'TEXT');
   // Small helper: run several statements as one all-or-nothing transaction.
   db.transaction = (fn) => (...args) => {
     db.exec('BEGIN');

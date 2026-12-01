@@ -236,3 +236,22 @@ test('forgot password: emailed 6-digit code resets the password, wrong/old codes
   assert.equal((await anon.post('/api/auth/reset', { email, code, password: 'Another123' })).status, 400, 'code works once');
   assert.equal((await client().post('/api/auth/login', { email, password: 'NewPass123' })).status, 200);
 });
+test('admin portal: only admins, no decision text exposed, can disable / sign out / delete other users', async () => {
+  const a = await newUser('Admin'); const u = await newUser('Normal');
+  const aEmail = (await a.c.get('/api/auth/me')).data.user.email, uMe = (await u.c.get('/api/auth/me')).data.user;
+  assert.equal((await a.c.get('/api/admin/stats')).status, 403, 'normal users are blocked');
+  db.prepare("UPDATE users SET role = 'admin' WHERE email = ?").run(aEmail);
+  assert.equal((await a.c.get('/api/auth/me')).data.user.role, 'admin');
+  await u.c.post('/api/decisions', goodDecision({ reasons: 'SECRET-REASON' }));
+  const stats = await a.c.get('/api/admin/stats'); assert.equal(stats.status, 200); assert.ok(stats.data.users >= 2);
+  const list = await a.c.get('/api/admin/users?q=' + encodeURIComponent(uMe.email)); assert.equal(list.data.users.length, 1); assert.equal(list.data.users[0].decisions, 1);
+  assert.ok(!JSON.stringify(list.data).includes('SECRET-REASON') && !JSON.stringify(stats.data).includes('SECRET-REASON'), 'no decision text');
+  assert.ok(!('password_hash' in list.data.users[0]));
+  const me = (await a.c.get('/api/auth/me')).data.user;
+  assert.equal((await a.c.raw('PATCH', '/api/admin/users/' + me.id, { role: 'user' })).status, 400, 'cannot demote yourself');
+  assert.equal((await a.c.raw('PATCH', '/api/admin/users/' + uMe.id, { disabled: true })).status, 200);
+  assert.equal((await u.c.get('/api/auth/me')).status, 401, 'disabled user signed out');
+  assert.equal((await client().post('/api/auth/login', { email: uMe.email, password: 'Passw0rd!' })).status, 403);
+  assert.equal((await a.c.raw('DELETE', '/api/admin/users/' + uMe.id)).status, 200);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM decisions WHERE user_id = ?').get(uMe.id).n, 0, 'their data is deleted too');
+});

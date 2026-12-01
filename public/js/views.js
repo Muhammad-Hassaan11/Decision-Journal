@@ -389,6 +389,60 @@ export async function reports(main) {
   mk('cExp', { type: 'bar', data: { labels: r.by_category.map((c) => c.category), datasets: [['matched', 'Matched'], ['partial', 'Partly matched'], ['not_matched', 'Did not match']].map(([k, l]) => ({ label: l, data: r.by_category.map((c) => c[k]), backgroundColor: C[k] })) }, options: { scales: { x: { stacked: true }, y: { stacked: true, ticks: { precision: 0 } } }, plugins: { legend: { position: 'bottom' } } } });
 }
 
+/* ---------- admin portal ---------- */
+let adminCharts = [];
+export async function admin(main) {
+  if (state.user?.role !== 'admin') { main.innerHTML = html`<div class="card empty"><div class="ico">${icon('shield')}</div><h3>Admins only</h3><p>Your account does not have access to the admin portal.</p><a class="btn" href="#/">Go to overview</a></div>`.__raw; return; }
+  const s = await api('GET', '/admin/stats'); adminCharts.forEach((c) => c.destroy()); adminCharts = [];
+  const M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  main.innerHTML = html`<div class="pagehead"><div><h1>Admin portal</h1><p class="muted">Accounts and overall usage across the whole app.</p></div></div>
+  <p class="note small privacy">${icon('shield')}<span>Privacy by design: you can see account details and counts, but never the text of anyone's decisions or reviews.</span></p>
+  <div class="grid g4" style="margin-bottom:1rem">${kpi('Users', s.users, 'users', 'prim', `${s.new_users_30d} joined in the last 30 days`)}${kpi('Active users', s.active_30d, 'clock', 'good', 'Seen in the last 30 days')}
+    ${kpi('Decisions', s.decisions, 'layers', '', 'Sample data not counted')}${kpi('Reviews', s.reviews, 'check', '', s.decisions ? `${Math.round((s.reviews / s.decisions) * 100)} per 100 decisions` : '')}</div>
+  <div class="bento"><section class="card span-8"><div class="cardhead"><div><h2>Growth</h2><p class="muted small" style="margin:0">New users and decisions per month, last 12 months</p></div></div><div class="chartbox sm"><canvas id="aGrowth" role="img" aria-label="New users and decisions per month"></canvas></div></section>
+    <section class="card span-4"><div class="cardhead"><h2>Decisions by category</h2></div>${s.categories.length ? html`<div class="chartbox sm"><canvas id="aCat" role="img" aria-label="Decisions by category"></canvas></div>` : html`<p class="muted small">No decisions yet.</p>`}</section></div>
+  <section class="card" style="padding:0;overflow:hidden"><div class="cardhead" style="padding:1.1rem 1.25rem .4rem;flex-wrap:wrap"><div><h2>Users</h2><p class="muted small" style="margin:0" id="ucount"></p></div>
+    <label class="search" style="width:min(320px,100%)">${icon('search')}<input type="search" id="uq" placeholder="Search name or email" aria-label="Search users"></label></div>
+    <div class="tablewrap"><table class="dt"><thead><tr><th>User</th><th>Role</th><th>Decisions</th><th>Reviews</th><th>Joined</th><th>Last active</th><th style="text-align:right">Actions</th></tr></thead><tbody id="ubody"></tbody></table></div></section>`.__raw;
+
+  const day = (t) => (t ? fdate(t.slice(0, 10)) : 'Never');
+  async function loadUsers() {
+    const { users } = await api('GET', '/admin/users?q=' + encodeURIComponent($('#uq').value));
+    $('#ucount').textContent = `${users.length} account${users.length === 1 ? '' : 's'}`;
+    $('#ubody').innerHTML = (users.length ? html`${users.map((u) => { const me = u.id === state.user.id; return html`<tr data-id="${u.id}" data-name="${u.name}">
+      <td><div class="row" style="flex-wrap:nowrap;gap:.6rem"><span class="avatar" style="width:30px;height:30px;font-size:.74rem">${u.name.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('')}</span><div style="min-width:0"><b style="font-weight:600;display:block">${u.name}${me ? ' (you)' : ''}</b><span class="muted small">${u.email}</span></div></div></td>
+      <td><div class="row" style="gap:.3rem"><span class="role ${u.role === 'admin' ? 'admin' : ''}">${u.role === 'admin' ? 'Admin' : 'User'}</span>${u.disabled ? html`<span class="role off">Disabled</span>` : ''}</div></td>
+      <td>${u.decisions}</td><td>${u.reviews}</td><td class="muted">${day(u.created_at)}</td><td class="muted">${day(u.last_seen)}${u.sessions ? html`<div class="small" style="color:var(--ok)">${u.sessions} active session${u.sessions === 1 ? '' : 's'}</div>` : ''}</td>
+      <td>${me ? html`<span class="muted small" style="display:block;text-align:right">-</span>` : html`<div class="acts">
+        <button class="btn" data-act="role" data-val="${u.role === 'admin' ? 'user' : 'admin'}">${u.role === 'admin' ? 'Remove admin' : 'Make admin'}</button>
+        <button class="btn" data-act="disable" data-val="${u.disabled ? '0' : '1'}">${u.disabled ? 'Enable' : 'Disable'}</button>
+        <button class="btn" data-act="logout" ${u.sessions ? '' : raw('disabled')}>Sign out</button>
+        <button class="btn dangerline" data-act="delete">Delete</button></div>`}</td></tr>`; })}`
+      : html`<tr><td colspan="7"><div class="empty" style="padding:1.5rem">No users match this search.</div></td></tr>`).__raw;
+  }
+  $('#ubody').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-act]'); if (!b) return; const tr = b.closest('tr'); const id = tr.dataset.id, name = tr.dataset.name;
+    try {
+      if (b.dataset.act === 'role') { if (!(await confirmDialog(b.dataset.val === 'admin' ? `Make ${name} an admin?` : `Remove admin rights from ${name}?`, b.dataset.val === 'admin' ? 'Admins can see all accounts and usage, and manage users.' : 'They will become a normal user.', 'Confirm'))) return; toast((await api('PATCH', '/admin/users/' + id, { role: b.dataset.val })).message); }
+      if (b.dataset.act === 'disable') { if (b.dataset.val === '1' && !(await confirmDialog(`Disable ${name}?`, 'They will be signed out and cannot log in until you enable the account again. Their data is kept.', 'Disable'))) return; toast((await api('PATCH', '/admin/users/' + id, { disabled: b.dataset.val === '1' })).message); }
+      if (b.dataset.act === 'logout') toast((await api('POST', `/admin/users/${id}/logout`)).message);
+      if (b.dataset.act === 'delete') { if (!(await confirmDialog(`Delete ${name}'s account?`, 'This permanently deletes the account and all of their decisions and reviews. It cannot be undone.', 'Delete account'))) return; toast((await api('DELETE', '/admin/users/' + id)).message); }
+      loadUsers();
+    } catch (err) { toast(err.message, 'err'); }
+  });
+  let t; $('#uq').addEventListener('input', () => { clearTimeout(t); t = setTimeout(loadUsers, 250); });
+  await loadUsers();
+
+  if (typeof Chart === 'undefined') return;
+  const css = getComputedStyle(document.documentElement); const col = (v) => css.getPropertyValue(v).trim();
+  Chart.defaults.color = col('--muted'); Chart.defaults.font.family = css.getPropertyValue('--font');
+  const grid = { color: col('--line') };
+  adminCharts.push(new Chart($('#aGrowth'), { type: 'bar', data: { labels: s.months.map((m) => M[+m.slice(5) - 1]), datasets: [{ label: 'New users', data: s.signups, backgroundColor: col('--primary'), borderRadius: 4, maxBarThickness: 18 }, { label: 'Decisions', data: s.decisions_per_month, backgroundColor: col('--warn-solid'), borderRadius: 4, maxBarThickness: 18 }] },
+    options: { maintainAspectRatio: false, responsive: true, plugins: { legend: { position: 'bottom' } }, scales: { x: { grid: { display: false } }, y: { beginAtZero: true, ticks: { precision: 0 }, grid } } } }));
+  if ($('#aCat')) adminCharts.push(new Chart($('#aCat'), { type: 'doughnut', data: { labels: s.categories.map((c) => c.category), datasets: [{ data: s.categories.map((c) => c.n), backgroundColor: [col('--primary'), col('--warn-solid'), col('--info'), col('--insight'), col('--danger'), col('--ok')], borderWidth: 0 }] },
+    options: { maintainAspectRatio: false, responsive: true, cutout: '62%', plugins: { legend: { position: 'bottom' } } } }));
+}
+
 /* ---------- account ---------- */
 export async function account(main) {
   main.innerHTML = html`<div class="pagehead"><div><h1>Account</h1><p class="muted">Your profile, your data, your privacy.</p></div></div>

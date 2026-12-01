@@ -14,6 +14,7 @@ function shell() {
   root.innerHTML = html`<div class="shell"><aside class="side"><a class="brand" href="#/"><span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"/></svg></span>Decision Journal</a>
     <div class="eyebrow navlabel">Workspace</div>
     <nav class="nav" aria-label="Main">${NAV.map(([h, l, i, cls]) => html`<a href="${h}" data-nav="${h}" class="${cls || ''}">${icon(i)}<span>${l}</span>${h === '#/reviews' ? html`<span class="count" id="navcount" hidden></span>` : ''}</a>`)}</nav><div class="grow"></div>
+    <div id="adminnav"></div>
     <div class="profile"><span class="avatar" id="av1"></span><div class="who"><b id="meName"></b><span id="meMail"></span></div></div>
     <div class="me" id="me"></div><div class="row sidebtns" hidden><button class="btn" id="logout">Log out</button></div></aside>
     <div class="content"><header class="topnav"><nav class="crumbs" id="crumbs" aria-label="Breadcrumb"></nav><div class="spacer"></div>
@@ -33,6 +34,7 @@ function shell() {
   $('#gsearch').addEventListener('submit', (e) => { e.preventDefault(); const q = e.target.elements.q.value.trim(); V.state.pendingSearch = q; e.target.reset(); if (location.hash === '#/decisions') route(); else location.hash = '#/decisions'; });
   updateMe(); refreshNotes();
 }
+function adminNav() { const el = $('#adminnav'); if (!el) return; el.innerHTML = V.state.user?.role === 'admin' ? html`<div class="eyebrow navlabel" style="margin:0 0 .5rem">Administration</div><nav class="nav" aria-label="Admin"><a href="#/admin" data-nav="#/admin">${icon('shield')}<span>Admin portal</span></a></nav>`.__raw : ''; }
 const closeMenus = () => $$('.menu.open').forEach((m) => { m.classList.remove('open'); m.previousElementSibling?.setAttribute('aria-expanded', 'false'); });
 let notes = [], notesAt = 0;
 async function refreshNotes(force) {
@@ -51,13 +53,13 @@ async function loadNotes() {
   $('#bellmenu').innerHTML = html`<div class="mhead"><b style="font-size:.88rem">Review reminders</b></div>${notes.length ? notes.map((n) => html`<a class="nitem" href="#/decisions/${n.id}/review">${n.title}<span>${n.status === 'Overdue' ? `Overdue by ${n.days_overdue} day${n.days_overdue === 1 ? '' : 's'}` : 'Due today'} &middot; review date ${fdate(n.review_date)}</span></a>`) : html`<div class="mempty">You are all caught up. No reviews are waiting.</div>`}
     <a href="#/reviews" style="border-top:1px solid var(--line);border-radius:0;margin-top:.3rem;color:var(--primary);font-weight:550">See all reviews</a>`.__raw;
 }
-const updateMe = () => { const u = V.state.user; if (!u || !$('#me')) return;
+const updateMe = () => { const u = V.state.user; if (!u || !$('#me')) return; adminNav();
   $('#me').textContent = `${u.name} · ${u.email}`; for (const id of ['#av1', '#av2']) $(id).textContent = initials(u.name);
   $('#meName').textContent = u.name; $('#mName').textContent = u.name; $('#meMail').textContent = u.email; $('#mMail').textContent = u.email; };
 
 const TITLES = [[/^\/$/, ['Overview']], [/^\/decisions$/, ['My Decisions']], [/^\/decisions\/new$/, ['My Decisions', 'New decision']], [/^\/decisions\/\d+$/, ['My Decisions', 'Decision']],
   [/^\/decisions\/\d+\/edit$/, ['My Decisions', 'Edit']], [/^\/decisions\/\d+\/review$/, ['Reviews', 'Review']], [/^\/reviews\/\d+\/edit$/, ['Reviews', 'Edit review']], [/^\/reviews$/, ['Reviews']],
-  [/^\/analysis$/, ['Reports', 'Six-month analysis']], [/^\/reports$/, ['Analytics']], [/^\/account$/, ['Settings']]];
+  [/^\/admin$/, ['Admin portal']], [/^\/analysis$/, ['Reports', 'Six-month analysis']], [/^\/reports$/, ['Analytics']], [/^\/account$/, ['Settings']]];
 const LINKS = { 'My Decisions': '#/decisions', Reviews: '#/reviews', Reports: '#/analysis' };
 function crumbs(path) {
   const t = (TITLES.find(([re]) => re.test(path)) || [, ['Page']])[1];
@@ -71,7 +73,7 @@ window.addEventListener('session-ended', () => { if (V.state.user) { V.state.use
 
 const ROUTES = [[/^\/$/, (m) => V.dashboard(m)], [/^\/decisions$/, (m) => V.decisions(m)], [/^\/decisions\/new$/, (m) => V.decisionForm(m)],
   [/^\/decisions\/(\d+)$/, (m, id) => V.decisionDetail(m, id)], [/^\/decisions\/(\d+)\/edit$/, (m, id) => V.decisionForm(m, id)], [/^\/decisions\/(\d+)\/review$/, (m, id) => V.reviewForm(m, id)],
-  [/^\/reviews\/(\d+)\/edit$/, (m, id) => V.reviewForm(m, null, id)], [/^\/reviews$/, (m) => V.reviews(m)], [/^\/analysis$/, (m) => V.sixMonth(m)], [/^\/reports$/, (m) => V.reports(m)], [/^\/account$/, (m) => V.account(m)]];
+  [/^\/reviews\/(\d+)\/edit$/, (m, id) => V.reviewForm(m, null, id)], [/^\/reviews$/, (m) => V.reviews(m)], [/^\/admin$/, (m) => V.admin(m)], [/^\/analysis$/, (m) => V.sixMonth(m)], [/^\/reports$/, (m) => V.reports(m)], [/^\/account$/, (m) => V.account(m)]];
 
 let seq = 0;
 async function route() {

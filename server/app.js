@@ -37,6 +37,7 @@ function createApp({ db, demo = false, quiet = false, limits = {}, mailer = requ
   app.use('/api/auth', auth.router);
   app.use('/api/decisions', auth.requireAuth, require('./routes/decisions')(db, getToday));
   app.use('/api/reviews', auth.requireAuth, require('./routes/reviews')(db, getToday));
+  app.use('/api/admin', auth.requireAuth, require('./routes/admin')(db));
   app.use('/api', auth.requireAuth, require('./routes/analysis')(db, getToday));
   app.use('/api', auth.requireAuth, require('./routes/extras')(db, getToday, demo));
   app.use('/api', (req, res, next) => next(new AppError(404, 'That address does not exist.')));

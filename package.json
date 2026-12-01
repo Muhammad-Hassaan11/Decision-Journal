@@ -8,7 +8,8 @@
     "demo": "node server/seed.js && node server/index.js --demo",
     "seed": "node server/seed.js",
     "seed:perf": "node server/seed.js --perf",
-    "test": "node --test tests/api.test.js tests/ui.test.js"
+    "test": "node --test tests/api.test.js tests/ui.test.js",
+    "make-admin": "node server/make-admin.js"
   },
   "engines": {
     "node": ">=22.13"

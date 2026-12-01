@@ -20,7 +20,7 @@ module.exports = function authRoutes(db, mailer) {
     db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?,?,?)').run(hash(token), userId, Date.now() + 7 * DAY);
     res.cookie(COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 7 * DAY, path: '/' });
   }
-  const publicUser = (u) => ({ id: u.id, name: u.name, email: u.email });
+  const publicUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role || 'user' });
 
   // Middleware used by every protected route.
   function requireAuth(req, res, next) {
@@ -29,6 +29,9 @@ module.exports = function authRoutes(db, mailer) {
     const row = db.prepare('SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?')
       .get(hash(decodeURIComponent(token.slice(COOKIE.length + 1))), Date.now());
     if (!row) return next(new AppError(401, 'Your session has ended. Please log in again.'));
+    if (row.disabled) return next(new AppError(401, 'This account has been disabled. Contact the administrator.'));
+    const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    if (!row.last_seen || row.last_seen < new Date(Date.now() - 5 * 60000).toISOString().slice(0, 19).replace('T', ' ')) db.prepare('UPDATE users SET last_seen = ? WHERE id = ?').run(now, row.id);
     req.user = row; req.sessionHash = hash(decodeURIComponent(token.slice(COOKIE.length + 1)));
     next();
   }
@@ -48,6 +51,7 @@ module.exports = function authRoutes(db, mailer) {
     const u = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
     const ok = bcrypt.compareSync(password, u ? u.password_hash : DUMMY_HASH);
     if (!u || !ok) throw new AppError(401, 'Email or password is incorrect.');
+    if (u.disabled) throw new AppError(403, 'This account has been disabled. Contact the administrator.');
     startSession(req, res, u.id);
     res.json({ user: publicUser(u) });
   });
@@ -112,7 +116,7 @@ module.exports = function authRoutes(db, mailer) {
       if (db.prepare('SELECT 1 FROM users WHERE email = ? AND id != ?').get(d.email, req.user.id)) throw new AppError(409, 'That email is already used by another account.');
     }
     db.prepare('UPDATE users SET name = ?, email = ? WHERE id = ?').run(d.name, d.email, req.user.id);
-    res.json({ user: { id: req.user.id, name: d.name, email: d.email }, message: 'Profile updated.' });
+    res.json({ user: { id: req.user.id, name: d.name, email: d.email, role: req.user.role || 'user' }, message: 'Profile updated.' });
   });
 
   return { router: r, requireAuth };
