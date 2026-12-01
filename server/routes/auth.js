@@ -9,7 +9,9 @@ const COOKIE = 'dj_sid';
 const DAY = 86400000;
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10); // keeps login timing similar for unknown emails
 
-module.exports = function authRoutes(db) {
+const CODE_TTL = 15 * 60000, MAX_TRIES = 5;
+
+module.exports = function authRoutes(db, mailer) {
   const r = express.Router();
 
   function startSession(req, res, userId) {
@@ -48,6 +50,50 @@ module.exports = function authRoutes(db) {
     if (!u || !ok) throw new AppError(401, 'Email or password is incorrect.');
     startSession(req, res, u.id);
     res.json({ user: publicUser(u) });
+  });
+
+  // ---- Forgot password: email a 6-digit code (FR: account recovery) ----
+  const codeHash = (userId, code) => hash(`${userId}:${code}`);
+  r.post('/forgot', async (req, res) => {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!email || !/^\S+@\S+\.\S+$/.test(email)) throw new AppError(400, 'Enter a valid email address.', { email: 'Enter a valid email address.' });
+    const generic = { message: 'If an account exists for this email, we have sent a 6-digit code to it. It is valid for 15 minutes.' };
+    const u = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+    if (!u) return res.json(generic);                                   // never reveal which emails are registered
+    const recent = db.prepare('SELECT created_at FROM password_resets WHERE user_id = ? AND used = 0 ORDER BY id DESC LIMIT 1').get(u.id);
+    if (recent && Date.now() - recent.created_at < 60000) return res.json(generic);   // at most one email per minute
+    const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+    db.prepare('UPDATE password_resets SET used = 1 WHERE user_id = ? AND used = 0').run(u.id);   // older codes stop working
+    db.prepare('INSERT INTO password_resets (user_id, code_hash, expires_at, created_at) VALUES (?,?,?,?)').run(u.id, codeHash(u.id, code), Date.now() + CODE_TTL, Date.now());
+    try {
+      await mailer.send({ to: u.email, subject: `Your Decision Journal reset code: ${code}`,
+        text: `Hi ${u.name},\n\nYour password reset code is: ${code}\n\nIt expires in 15 minutes. If you did not ask for this, you can ignore this email; your password stays the same.\n\nDecision Journal`,
+        html: `<div style="font-family:system-ui,sans-serif;max-width:460px;margin:auto;color:#253A32"><h2 style="font-weight:600">Reset your password</h2><p>Hi ${u.name.replace(/[<>&"]/g, '')},</p><p>Use this code to choose a new password. It expires in 15 minutes.</p><p style="font-size:30px;letter-spacing:8px;font-weight:700;background:#E6EEE9;color:#253A32;padding:14px 18px;border-radius:10px;text-align:center">${code}</p><p style="color:#718096;font-size:13px">If you did not ask for this, ignore this email. Your password stays the same.</p></div>` });
+    } catch (e) {
+      console.error('Email sending failed:', e.message);
+      throw new AppError(502, 'We could not send the email right now. Please try again in a few minutes.');
+    }
+    res.json(generic);
+  });
+
+  r.post('/reset', (req, res) => {
+    const email = String(req.body?.email || '').trim().toLowerCase(), code = String(req.body?.code || '').trim();
+    if (!/^\d{6}$/.test(code)) throw new AppError(400, 'Enter the 6-digit code from the email.', { code: 'Enter the 6-digit code.' });
+    const password = parseBody(z.object({ password: registerSchema.shape.password }), { password: req.body?.password }).password;
+    const bad = () => new AppError(400, 'This code is wrong or has expired. Request a new one.', { code: 'Wrong or expired code.' });
+    const u = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+    if (!u) throw bad();
+    const row = db.prepare('SELECT * FROM password_resets WHERE user_id = ? AND used = 0 AND expires_at > ? ORDER BY id DESC LIMIT 1').get(u.id, Date.now());
+    if (!row) throw bad();
+    if (row.code_hash !== codeHash(u.id, code)) {
+      db.prepare('UPDATE password_resets SET attempts = attempts + 1, used = CASE WHEN attempts + 1 >= ? THEN 1 ELSE 0 END WHERE id = ?').run(MAX_TRIES, row.id);
+      throw bad();
+    }
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(bcrypt.hashSync(password, 12), u.id);
+    db.prepare('UPDATE password_resets SET used = 1 WHERE user_id = ?').run(u.id);
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);      // log out every other device
+    startSession(req, res, u.id);
+    res.json({ user: publicUser(u), message: 'Your password has been changed. You are now logged in.' });
   });
 
   r.post('/logout', requireAuth, (req, res) => {

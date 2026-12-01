@@ -6,10 +6,10 @@ const { openDb } = require('../server/db');
 const { createApp } = require('../server/app');
 const { addMonths, reviewStatus, today, addDays } = require('../server/logic');
 
-let server, base, db;
+let server, base, db; const outbox = []; const mailer = { configured: true, send: async (m) => { outbox.push(m); } };
 before(async () => {
   db = openDb(':memory:');
-  server = createApp({ db, demo: true, quiet: true, limits: { auth: 1000, api: 100000 } }).listen(0);
+  server = createApp({ db, demo: true, quiet: true, limits: { auth: 1000, api: 100000 }, mailer }).listen(0);
   base = `http://localhost:${server.address().port}`;
 });
 after(() => { server.close(); db.close(); });
@@ -221,4 +221,18 @@ test('confidence 0-100%, risk bands, rejected reasons, timeframe and review bias
   assert.equal(r.calibration_pct.find((x) => x.label === '61-80%').n, 1);
   assert.equal((await c.put('/api/decisions/' + id, { confidence_pct: 20 })).status, 200);
   assert.equal((await c.get('/api/decisions/' + id)).data.decision.confidence, 2);
+});
+test('forgot password: emailed 6-digit code resets the password, wrong/old codes fail, sessions end', async () => {
+  const { c } = await newUser('Reset Me'); const email = (await c.get('/api/auth/me')).data.user.email;
+  const unknown = await client().post('/api/auth/forgot', { email: 'nobody@test.com' });
+  assert.equal(unknown.status, 200); assert.equal(outbox.length, 0, 'no email for unknown accounts');
+  const anon = client(); assert.equal((await anon.post('/api/auth/forgot', { email })).status, 200);
+  const code = outbox.at(-1).subject.match(/(\d{6})/)[1]; assert.equal(outbox.at(-1).to, email);
+  const wrong = code === '000000' ? '111111' : '000000';
+  assert.equal((await anon.post('/api/auth/reset', { email, code: wrong, password: 'NewPass123' })).status, 400);
+  assert.equal((await anon.post('/api/auth/reset', { email, code, password: 'short' })).status, 400);
+  const ok = await anon.post('/api/auth/reset', { email, code, password: 'NewPass123' }); assert.equal(ok.status, 200);
+  assert.equal((await c.get('/api/auth/me')).status, 401, 'old session logged out');
+  assert.equal((await anon.post('/api/auth/reset', { email, code, password: 'Another123' })).status, 400, 'code works once');
+  assert.equal((await client().post('/api/auth/login', { email, password: 'NewPass123' })).status, 200);
 });

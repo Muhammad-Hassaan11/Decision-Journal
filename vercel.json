@@ -4,6 +4,6 @@
   "buildCommand": "",
   "outputDirectory": "public",
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://824d0292c864a9.app.lhr.life/api/:path*" }
+    { "source": "/api/:path*", "destination": "https://f623c2ede03c64.app.lhr.life/api/:path*" }
   ]
 }

@@ -6,7 +6,7 @@ const path = require('path');
 const { AppError } = require('./util');
 const { today } = require('./logic');
 
-function createApp({ db, demo = false, quiet = false, limits = {} }) {
+function createApp({ db, demo = false, quiet = false, limits = {}, mailer = require('./mailer').createMailer() }) {
   const app = express();
   app.set('trust proxy', 1);            // correct behind a tunnel / reverse proxy (HTTPS cookies, rate limits)
   app.disable('x-powered-by');
@@ -23,13 +23,15 @@ function createApp({ db, demo = false, quiet = false, limits = {} }) {
     handler: (req, res) => res.status(429).json({ error: msg }) });
   app.use('/api', rl(limits.api ?? 600, 60_000, 'Too many requests. Please wait a minute and try again.'));
   app.use('/api/auth/login', rl(limits.auth ?? 20, 15 * 60_000, 'Too many login attempts. Try again in 15 minutes.'));
+  app.use('/api/auth/forgot', rl(limits.auth ?? 5, 15 * 60_000, 'Too many reset requests. Try again in 15 minutes.'));
+  app.use('/api/auth/reset', rl(limits.auth ?? 10, 15 * 60_000, 'Too many attempts. Try again in 15 minutes.'));
   app.use('/api/auth/register', rl(limits.auth ?? 20, 15 * 60_000, 'Too many sign-up attempts. Try again later.'));
 
   // CSRF guard: browsers cannot send this custom header from another site without our permission.
   app.use('/api', (req, res, next) => (['GET', 'HEAD', 'OPTIONS'].includes(req.method) || req.get('x-requested-with') === 'DecisionJournal'
     ? next() : next(new AppError(403, 'Request blocked for your safety. Reload the page and try again.'))));
 
-  const auth = require('./routes/auth')(db);
+  const auth = require('./routes/auth')(db, mailer);
   app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
   app.get('/api/config', (req, res) => res.json({ demo, today: getToday() }));
   app.use('/api/auth', auth.router);
